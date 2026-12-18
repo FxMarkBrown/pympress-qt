@@ -1,10 +1,30 @@
 # PympressQt
 
-Present a PDF on one screen and keep your notes, timer and next slides on another. **PympressQt** is an independent Qt Quick fork of [Pympress](https://github.com/Cimbali/pympress). It works with ordinary PDFs and with slides exported from LaTeX Beamer.
+Present a PDF on one screen and keep your notes, timer and next slides on another. **PympressQt** is an independent fork of [Pympress](https://github.com/Cimbali/pympress) built around a **Fluent Design–inspired presenter view** and **low-latency slide changes**, especially on Windows.
 
 [User guide](docs/guide.md) · [简体中文](docs/zh-CN.md) · [Commands and settings](docs/options.md) · [Development](docs/development.md)
 
 ![Default presenter layout showing two slides and private speaker notes](docs/images/presenter-parallel.png)
+
+## PympressQt vs. Pympress
+
+Both support dual displays, ordinary PDFs and LaTeX Beamer notes. The biggest differences are what you see while speaking and how the next slide gets to the projector.
+
+| Feature | Pympress | PympressQt |
+| --- | --- | --- |
+| Presenter view | GTK 3 widgets and configurable pane layouts | Qt Quick with a quiet dark toolbar, the system accent color and resizable **Side by side** and **Sidebar** layouts |
+| PDF notes | Splits slides and notes into separate panes | Adds **Focus on PDF notes** to enlarge the notes without changing the audience view |
+| Rendering | Poppler and Cairo, with pre-rendering scheduled on the GTK main loop | A separate process renders visible slides first, using PDFium on Windows and Qt PDF on Linux and macOS |
+| Caching | A page cache for each widget | A memory-limited cache shared across windows. The presenter can reuse a 4K audience image for a smaller preview. |
+
+**4K slide changes on Windows.** In a local run, the audience view updated in **20.6 ms** on a cache hit and **29.6 ms** on a jump to an uncached slide (medians, 24 changes each). The cached sequence required **zero new PDF renders**.
+
+<details>
+<summary>How to reproduce the measurement</summary>
+
+Run `python tests/benchmark.py --4k` from the repository root after installing the dependencies. The [benchmark](tests/benchmark.py) generates a 56-page solid-color PDF and checks the pixels in the audience window after each change. These results are from Windows 11 on an Intel Core i9-13900HX with PDFium and Qt's offscreen software renderer at 3840 × 2160. Timings include composition and image readback, not physical display latency. They measure PympressQt alone, not a head-to-head speedup over Pympress. Complex slides can take longer.
+
+</details>
 
 ## Get started
 
@@ -47,6 +67,6 @@ The [user guide](docs/guide.md) covers projection checks, PDF comments, temporar
 
 ## Project and license
 
-PympressQt uses PySide6 and QML. A separate process renders slides with PDFium on Windows or Qt PDF on Linux and macOS. No GTK installation is required. The Python package and command are `pympressqt`; the original `pympress` command belongs to the upstream project.
+PympressQt uses PySide6 and QML. No GTK installation is required. The Python package and command are `pympressqt`; the original `pympress` command belongs to the upstream project.
 
 Released under the [GNU GPL, version 2 or later](LICENSE.txt). Thanks to Thomas Jost (Schnouki), Cimbali and the [Pympress contributors](https://github.com/Cimbali/pympress/graphs/contributors) for the original application, translations and presentation tools.
