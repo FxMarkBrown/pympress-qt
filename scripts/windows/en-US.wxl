@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US" Codepage="1252">
+  <String Id="Language" Value="1033" />
+  <String Id="NewerInstalled" Value="A newer version of PympressQt is already installed." />
+  <String Id="Description" Value="Present PDF slides with private speaker notes and a separate audience window." />
+  <String Id="Document" Value="PDF presentation" />
+  <String Id="PerUser" Value="PympressQt can only be installed for the current user." />
+</WixLocalization>

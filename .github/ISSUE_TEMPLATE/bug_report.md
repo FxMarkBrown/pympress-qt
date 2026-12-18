@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem in pympress
+about: Report a problem in PympressQt
 title: ''
 labels: ''
 assignees: ''
@@ -25,12 +25,13 @@ If applicable, add screenshots to help explain your problem.
 
 **Environment (please complete the following information):**
  - OS: [e.g. Ubuntu]
- - Python version: [e.g. 3.10]
- - Pympress version: [e.g. 1.5.0]
- - Installation method: [e.g. source, pip, binary installer, chocolatey, copr, other package manager]
+ - Python version: [e.g. 3.12, or bundled]
+ - PympressQt version: [python -m pympressqt --version or PympressQt-cli.exe --version]
+ - Installation method: [e.g. source, wheel, portable ZIP, MSI]
 
 **Debug information (see below for file locations)**
- - What is reported in pympress.log?
+ - Which renderer and displays were in use?
+ - With `--log debug`, what is reported in pympressqt.log? Remove any private paths before sharing.
  - Does the problem still happen if you remove your config file?
    (You can just move the config file to a different location to be able to restore it after testing)
 
@@ -41,35 +42,35 @@ Add any other context about the problem here.
 
 <!-- --------------------------------------------------------------------------------------------------
 
-The pympress config and log locations are given in the pop-up available through the Help > about menu.
+The portable profile, when enabled, is beside PympressQt.exe in pympress-qt.ini.
 
 The **log file** is located in the user cache folder, thus one of the following locations:
 On Linux:
 
-    $XDG_CACHE_HOME/pympress.log
-    ~/.cache/pympress.log
+    $XDG_CACHE_HOME/pympressqt.log
+    ~/.cache/pympressqt.log
 
 On macOS:
 
-    ~/Library/Logs/pympress.log
+    ~/Library/Logs/pympressqt.log
 
 On Windows:
 
-    %LOCALAPPDATA%\pympress.log
-    %APPDATA%\pympress.log
+    %LOCALAPPDATA%\pympressqt.log
+    %APPDATA%\pympressqt.log
 
 The **config file** is located in the user preference folder, thus one of the following locations:
 On Linux:
 
-    $XDG_CONFIG_HOME/pympress
-    ~/.config/pympress
+    $XDG_CONFIG_HOME/pympress-qt.ini
+    ~/.config/pympress-qt.ini
 
 On macOS:
 
-    ~/Library/Preferences/pympress
+    ~/Library/Preferences/pympress-qt.ini
 
 On Windows:
 
-    %APPDATA%\pympress.ini
+    %APPDATA%\pympress-qt.ini
 
 --------------------------------------------------------------------------------------------------  -->

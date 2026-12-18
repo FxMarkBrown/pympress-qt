@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for pympress
+about: Suggest an idea for PympressQt
 title: ''
 labels: enhancement
 assignees: ''

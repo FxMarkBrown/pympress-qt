@@ -1,0 +1,26 @@
+PympressQt for Windows — third-party notices
+
+PympressQt is distributed under GPL-2.0-or-later. See pympressqt/LICENSE.txt.
+
+This build uses dynamically linked Qt and Qt for Python (PySide6 and Shiboken)
+6.11.3. Qt libraries, plugins and QML files are under runtime/PySide6. See
+Qt/LGPL-3.0-only.txt and Qt/GPL-3.0-only.txt for open-source license texts.
+The commercial license references copied from the Python wheels do not
+replace the open-source licenses.
+  https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.11.3
+  https://github.com/qt/qtbase/tree/v6.11.3/LICENSES
+  https://download.qt.io/archive/qt/6.11/6.11.3/submodules/
+
+Qt PDF uses PDFium. PDFium/LICENSE is from the Qt WebEngine 6.11.3 submodule:
+  https://github.com/qt/qtwebengine-chromium/blob/bcc09a68b50a40c60d8dc83f0e6b6dc872614812/chromium/third_party/pdfium/LICENSE
+
+The standalone Windows renderer uses pypdfium2 5.15.2 under BSD-3-Clause.
+See pypdfium2/LICENSES and pypdfium2/BUILD_LICENSES for the binding, the
+bundled PDFium library, and third-party notices from its wheel.
+
+Qt Multimedia uses shared FFmpeg libraries, copyright the FFmpeg developers,
+under LGPL version 2.1 or later. See FFmpeg/COPYING.LGPLv2.1 and FFmpeg/LICENSE.md.
+  https://github.com/FFmpeg/FFmpeg/tree/n7.1.5
+
+The remaining directories contain notices supplied with Python, Python packages,
+their bundled libraries and the PyInstaller bootloader.

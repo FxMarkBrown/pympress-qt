@@ -1,10 +1,65 @@
 [build-system]
-requires = ["setuptools>=42", "babel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
-[tool.typos.files]
-extend-exclude = ["pympress/share/locale/*/LC_MESSAGES/pympress.po"]
-[tool.typos.default.extend-identifiers]
-opf = "opf"
-[tool.typos.default.extend-words]
-gir = "gir"
+[project]
+name = "pympressqt"
+dynamic = ["version"]
+description = "PympressQt: a Qt-based dual-screen PDF presenter with private speaker notes"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE.txt"]
+authors = [
+    {name = "Cimbali", email = "me@cimba.li"},
+    {name = "Thomas Jost"},
+    {name = "Christof Rath"},
+    {name = "Epithumia"},
+]
+keywords = ["pdf", "beamer", "presenter", "slides", "projector", "presentation", "qt", "qml"]
+classifiers = [
+    "Intended Audience :: Education",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Natural Language :: Chinese (Simplified)",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Graphics :: Presentation",
+    "Topic :: Multimedia :: Graphics :: Viewers",
+]
+dependencies = [
+    "PySide6==6.11.3",
+    "pikepdf==10.18.4",
+    "pypdfium2==5.15.2; sys_platform == 'win32'",
+]
+
+[project.urls]
+Repository = "https://github.com/FxMarkBrown/pympress-qt"
+Documentation = "https://github.com/FxMarkBrown/pympress-qt/blob/main/docs/guide.md"
+Download = "https://github.com/FxMarkBrown/pympress-qt/releases"
+
+[project.optional-dependencies]
+docs = ["Sphinx", "myst-parser"]
+
+[project.gui-scripts]
+pympressqt = "pympressqt.__main__:main"
+pympress-qt = "pympressqt.__main__:main"
+
+[tool.setuptools]
+packages = ["pympressqt", "pympressqt.render"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "pympressqt.__version__"}
+
+[tool.setuptools.package-data]
+pympressqt = [
+    "share/defaults.conf",
+    "share/qml/*.qml",
+    "share/qml/qmldir",
+    "share/locale/pympressqt_*.qm",
+    "share/pixmaps/pympressqt.png",
+    "share/pixmaps/pympressqt.ico",
+    "share/pixmaps/pympressqt.svg",
+    "share/applications/*.desktop",
+]

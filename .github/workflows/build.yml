@@ -1,0 +1,91 @@
+name: Build PympressQt
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: all
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform
+        type: choice
+        options: [all, windows, linux, macos]
+        default: all
+        required: true
+      test_installer:
+        description: Test real MSI installation and removal (Windows or all only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  QT_QUICK_BACKEND: software
+  QT_FORCE_STDERR_LOGGING: '1'
+
+jobs:
+  windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      TARGET: windows-x64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Prepare the isolated build environment
+        run: |
+          python -m venv build/qt-freeze
+          ./build/qt-freeze/Scripts/python.exe -m pip install -r scripts/windows/requirements.txt
+      - name: Build and verify the portable ZIP
+        run: ./build/qt-freeze/Scripts/python.exe -I -B -u scripts/windows/build.py
+      - name: Build and verify both installers
+        run: ./build/qt-freeze/Scripts/python.exe -I -B -u scripts/windows/installer.py
+      - name: Install, upgrade, reject downgrade, change language, repair and uninstall
+        if: github.event_name == 'workflow_dispatch' && inputs.test_installer
+        run: ./build/qt-freeze/Scripts/python.exe -I -B -u scripts/windows/check_installer.py --ci-install
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: msi-logs
+          path: build/msi-logs/*.log
+          if-no-files-found: ignore
+      - &upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ env.TARGET }}
+          compression-level: 0
+          if-no-files-found: error
+          path: dist/PympressQt-*-${{ env.TARGET }}*
+
+  linux:
+    if: inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      TARGET: linux-x86_64
+    steps: &unix_steps
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install the application and pinned freezer
+        run: python -m pip install . PyInstaller==6.22.3
+      - name: Freeze, launch and verify the standalone presenter
+        run: python -B -u scripts/build_standalone.py
+      - *upload
+
+  macos:
+    if: inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TARGET: macos-arm64
+    steps: *unix_steps

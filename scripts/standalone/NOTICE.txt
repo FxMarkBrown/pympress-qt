@@ -1,0 +1,7 @@
+PympressQt is distributed under GPL-2.0-or-later. The application license is in
+licenses/pympressqt/LICENSE.txt. Python package license files are included under
+licenses/ where available. Qt and Qt for Python are dynamically linked; their
+LGPL and GPL license texts are included in licenses/Qt. Qt PDF uses PDFium;
+its license is included in licenses/PDFium. Qt Multimedia may use FFmpeg under
+LGPL-2.1-or-later; the applicable notices are included in licenses/FFmpeg.
+Runtime dependencies remain subject to their respective license terms.

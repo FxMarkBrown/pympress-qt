@@ -1,0 +1,11 @@
+[Desktop Entry]
+Categories=Office;Viewer;Presentation;Qt;
+Keywords=Presentation;Dual-Screen;Beamer;
+Comment=Present PDF slides with private speaker notes and a separate audience window
+Exec=pympressqt %f
+Icon=pympressqt
+MimeType=application/pdf;
+Name=PympressQt
+Terminal=false
+Type=Application
+Version=1.0

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- Never reuse the GTK MSI's upgrade family, install folder, shortcut or PDF handler. -->
+  <Package Name="PympressQt" Manufacturer="PympressQt" Version="$(Version)"
+           UpgradeCode="48abb4bd-b4e9-4048-9120-e01483f34543" Scope="perUser"
+           Language="!(loc.Language)" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  IgnoreLanguage="yes" DowngradeErrorMessage="!(loc.NewerInstalled)" />
+    <Launch Condition="NOT ALLUSERS" Message="!(loc.PerUser)" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <Icon Id="PympressQt.ico" SourceFile="pympressqt.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PympressQt.ico" />
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+    <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="PympressQt" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Component Id="ShellIntegration" Directory="INSTALLFOLDER" Guid="acb6b32b-630e-4808-92f7-a958192ab256">
+      <File Id="PresenterExe" Source="PympressQt\PympressQt.exe" />
+      <Shortcut Id="PresenterShortcut" Directory="ProgramMenuFolder" Name="PympressQt"
+                Target="[#PresenterExe]" WorkingDirectory="INSTALLFOLDER" Icon="PympressQt.ico" />
+      <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="PympressQt"
+                     Type="string" Value="Software\PympressQt\Capabilities" KeyPath="yes" />
+      <RegistryKey Root="HKCU" Key="Software\PympressQt\Capabilities">
+        <RegistryValue Name="ApplicationName" Type="string" Value="PympressQt" />
+        <RegistryValue Name="ApplicationDescription" Type="string" Value="!(loc.Description)" />
+        <RegistryValue Name="ApplicationIcon" Type="string" Value="&quot;[#PresenterExe]&quot;,0" />
+        <RegistryValue Key="FileAssociations" Name=".pdf" Type="string" Value="PympressQt.PDF" />
+      </RegistryKey>
+      <!-- Offer Open with; never set the default .pdf value or write UserChoice. -->
+      <RegistryValue Root="HKCU" Key="Software\Classes\.pdf\OpenWithProgids" Name="PympressQt.PDF"
+                     Type="string" Value="" />
+      <RegistryKey Root="HKCU" Key="Software\Classes\PympressQt.PDF">
+        <RegistryValue Type="string" Value="!(loc.Document)" />
+        <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[#PresenterExe]&quot;,0" />
+        <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#PresenterExe]&quot; &quot;%1&quot;" />
+      </RegistryKey>
+    </Component>
+    <Feature Id="Presenter" Title="PympressQt" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="ShellIntegration" />
+    </Feature>
+  </Package>
+</Wix>

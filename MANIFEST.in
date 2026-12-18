@@ -1,0 +1,5 @@
+include pympressqt/share/locale/pympressqt_*.ts
+recursive-include tests *.py *.json
+recursive-include docs *.md *.py *.png
+recursive-include scripts *.py *.spec *.txt *.md *.wxs *.wxl
+graft scripts/windows/licenses

@@ -1,7 +1,7 @@
-*.pyc
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
 build/
 dist/
-
-pympress.egg-info/
-
-pympress/share/locale/*/LC_MESSAGES/pympress.mo
+docs/_build/

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="zh-CN" Codepage="936">
+  <String Id="Language" Value="2052" />
+  <String Id="NewerInstalled" Value="已安装更高版本的 PympressQt。" />
+  <String Id="Description" Value="放映 PDF 幻灯片，在独立的演讲者窗口查看备注。" />
+  <String Id="Document" Value="PDF 演示文稿" />
+  <String Id="PerUser" Value="PympressQt 仅支持为当前用户安装。" />
+</WixLocalization>

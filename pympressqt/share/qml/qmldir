@@ -1,0 +1,18 @@
+singleton Fluent 1.0 Fluent.qml
+Presenter 1.0 Presenter.qml
+PresenterStage 1.0 PresenterStage.qml
+PdfDialog 1.0 PdfDialog.qml
+PageView 1.0 PageView.qml
+Slide 1.0 Slide.qml
+Tool 1.0 Tool.qml
+Tick 1.0 Tick.qml
+Choice 1.0 Choice.qml
+Prompt 1.0 Prompt.qml
+DeferredPopup 1.0 DeferredPopup.qml
+Overview 1.0 Overview.qml
+Comments 1.0 Comments.qml
+InkTools 1.0 InkTools.qml
+MediaTools 1.0 MediaTools.qml
+VideoLayer 1.0 VideoLayer.qml
+Timing 1.0 Timing.qml
+Preferences 1.0 Preferences.qml

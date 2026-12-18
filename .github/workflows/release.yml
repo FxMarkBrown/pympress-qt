@@ -1,0 +1,175 @@
+name: Release PympressQt
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  # Main pushes always run CI, even when the version check skips native builds.
+  ci:
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check whether this version needs a release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import ast
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def read_version(source):
+              return next(ast.literal_eval(node.value) for node in ast.parse(source).body
+                          if isinstance(node, ast.Assign)
+                          and any(isinstance(target, ast.Name) and target.id == '__version__'
+                                  for target in node.targets))
+
+          metadata = 'pympressqt/__init__.py'
+          version = read_version(Path(metadata).read_bytes())
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+              raise SystemExit(f'Release version must be stable X.Y.Z, got {version!r}')
+          current = tuple(map(int, version.split('.')))
+          if os.environ['GITHUB_EVENT_NAME'] == 'push':
+              # The first commit containing this package establishes a baseline, not a release.
+              before = os.environ['BEFORE_SHA']
+              if before == '0' * 40 or not subprocess.check_output(
+                  ['git', 'ls-tree', '--name-only', before, '--', metadata]
+              ):
+                  print('release=false')
+                  raise SystemExit(0)
+              previous = read_version(subprocess.check_output(['git', 'show', f'{before}:{metadata}']))
+              if previous == version:
+                  print('release=false')
+                  raise SystemExit(0)
+              if current <= tuple(map(int, previous.split('.'))):
+                  raise SystemExit(f'{version} must be greater than {previous}')
+          tag = f'v{version}'
+          sha = os.environ['GITHUB_SHA']
+          tags = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True).splitlines()
+          versions = [tuple(map(int, match.groups())) for item in tags
+                      if (match := re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', item))]
+          if tag in tags:
+              release = subprocess.run(['gh', 'release', 'view', tag, '--json', 'isDraft', '--jq', '.isDraft'],
+                                       text=True, capture_output=True)
+              if release.returncode == 0 and release.stdout.strip() == 'false':
+                  needed = 'false'
+              else:
+                  tagged = subprocess.check_output(['git', 'rev-list', '-n', '1', tag], text=True).strip()
+                  if tagged != sha:
+                      raise SystemExit(f'{tag} is not published and points to {tagged}, not this commit {sha}')
+                  needed = 'true'
+          else:
+              latest = max(versions, default=(0, 0, 0))
+              if current <= latest:
+                  raise SystemExit(f'{version} must be greater than the latest tagged version {latest}')
+              needed = 'true'
+          print(f'version={version}')
+          print(f'tag={tag}')
+          print(f'release={needed}')
+          PY
+
+  build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: [version, ci, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-distributions
+          path: artifacts/python
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: artifacts/native
+      - name: Verify the full release set and binary checksums
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          test -s "artifacts/python/pympressqt-$VERSION-py3-none-any.whl"
+          test -s "artifacts/python/pympressqt-$VERSION.tar.gz"
+          cd artifacts/native
+          suffixes=(windows-x64.zip windows-x64-en-US.msi windows-x64-zh-CN.msi linux-x86_64.tar.gz macos-arm64.zip)
+          assets=(*)
+          test "${#assets[@]}" -eq "$((2 * ${#suffixes[@]}))"
+          for suffix in "${suffixes[@]}"; do
+            file="PympressQt-$VERSION-$suffix"
+            test -s "$file"
+            read -r _ name < "$file.sha256"
+            test "$name" = "$file"
+            sha256sum --check --strict "$file.sha256"
+          done
+      - name: Create or resume the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          # A newer build may have published while this one was still running.
+          newest=$(git tag --list 'v*' | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V | tail -n 1)
+          if [[ -n "$newest" ]] && ! printf '%s\n' "$newest" "$TAG" | sort -V -C; then
+            echo "Refusing to publish $TAG after $newest" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            test "$(git rev-list -n 1 "$TAG")" = "$GITHUB_SHA"
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "$TAG"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber artifacts/python/* artifacts/native/*
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "PympressQt ${TAG#v}" --generate-notes artifacts/python/* artifacts/native/*
+          fi
+      - name: Publish pympressqt to PyPI (opt-in)
+        if: vars.PUBLISH_PYPI == 'true'
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          python3 -m pip install twine
+          python3 -m twine check artifacts/python/*
+          python3 -m twine upload --non-interactive --skip-existing artifacts/python/*
+      - name: Publish the verified GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
