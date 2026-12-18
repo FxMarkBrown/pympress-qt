@@ -19,7 +19,7 @@ jobs:
 
   version:
     if: github.ref == 'refs/heads/main' && !github.event.deleted
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.check.outputs.release }}
       version: ${{ steps.check.outputs.version }}
@@ -99,7 +99,7 @@ jobs:
   release:
     needs: [version, ci, build]
     if: needs.version.outputs.release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false

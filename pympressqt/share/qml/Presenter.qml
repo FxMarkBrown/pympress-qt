@@ -296,6 +296,7 @@ ApplicationWindow {
         color: Fluent.bar
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Fluent.accentInk }
         Row {
+            id: leftTools
             objectName: "leftTools"
             anchors.left: parent.left; anchors.leftMargin: root.margin - 8
             anchors.verticalCenter: parent.verticalCenter
@@ -325,7 +326,11 @@ ApplicationWindow {
         }
         Row {
             objectName: "timerTools"
-            anchors.centerIn: parent; spacing: Fluent.spacing
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Fluent.spacing
+            // Center the timer unless the system font or translated labels need more room.
+            x: Math.max(leftTools.x + leftTools.width + spacing,
+                        Math.min(Math.round((parent.width - width) / 2), rightTools.x - spacing - width))
             Tool {
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: root.ready
@@ -368,6 +373,7 @@ ApplicationWindow {
             }
         }
         Row {
+            id: rightTools
             objectName: "rightTools"
             anchors.right: parent.right; anchors.rightMargin: root.margin - 8
             anchors.verticalCenter: parent.verticalCenter

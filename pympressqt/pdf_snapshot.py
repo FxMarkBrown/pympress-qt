@@ -541,6 +541,7 @@ def save_pdf(original, changes, destination, revision, stamp):
             temp.rename(path)
         else:
             temp.replace(path)
-        return dict(revision=digest, stamp=file_stamp(path))
     finally:
         temp.unlink(missing_ok=True)
+    # On POSIX, removing the temporary hard link changes the saved file's ctime.
+    return dict(revision=digest, stamp=file_stamp(path))

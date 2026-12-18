@@ -24,7 +24,7 @@ All runtime code lives under `pympressqt/`. Its `__init__.py` contains metadata 
 
 ## Test a change
 
-Run from the checkout. The tests generate temporary PDFs; no presentation needs to ship with the application.
+Run from the checkout. The tests generate temporary PDFs; no presentation needs to ship with the application. On headless Ubuntu runners, install `libegl1` and `libpulse0` for Qt Quick and Qt Multimedia even when using the offscreen software renderer.
 
 ```sh
 python -m flake8 pympressqt tests scripts docs
@@ -97,6 +97,8 @@ For `windows` or `all`, optionally select **Test real MSI installation and remov
 Use the fork’s own repository and verify the push destination with `git remote -v`. Set `__version__` in `pympressqt/__init__.py` to a higher stable `X.Y.Z`, above existing stable tags, and push the change to `main`. The first push of the branch or the first addition of this package establishes a baseline. Neither publishes a release.
 
 Pull requests and pushes to branches other than `main` run `ci.yml` directly. Each push to `main` runs [Release PympressQt](https://github.com/FxMarkBrown/pympress-qt/actions/workflows/release.yml), which calls the same CI once and checks the version in parallel. An unchanged version still gets tested but skips native builds and publication.
+
+CI and native builds use [versioned GitHub-hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Keep the macOS test and build jobs on the same Apple Silicon image: the pinned pikepdf macOS wheels require arm64 and macOS 15 or newer.
 
 When a release is due, `build.yml` builds Windows, Linux and macOS packages in parallel. Publication requires successful CI and all three native builds. It reuses the tested wheel and source archive, verifies the native packages and checksums, creates the `vX.Y.Z` tag and publishes the GitHub Release.
 

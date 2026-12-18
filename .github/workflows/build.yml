@@ -30,7 +30,7 @@ env:
 jobs:
   windows:
     if: inputs.platform == 'all' || inputs.platform == 'windows'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 35
     env:
       TARGET: windows-x64
@@ -76,6 +76,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Install Linux runtime libraries for Qt Quick and Multimedia
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libpulse0
       - name: Install the application and pinned freezer
         run: python -m pip install . PyInstaller==6.22.3
       - name: Freeze, launch and verify the standalone presenter

@@ -294,6 +294,19 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(metadata['comments'][0], [text for _, text in changes[0]])
         self.assertFalse(prepare_pdf(snapshot)[1]['comments'])
 
+    def test_save_as_stamp_allows_immediate_resave(self):
+        dest = self.path.with_name('copy.pdf')
+
+        def stamp(path):
+            # Detect the temporary hard link even on filesystems with coarse timestamps.
+            if path.exists():
+                return [*file_stamp(path), path.stat().st_nlink]
+
+        with patch('pympressqt.pdf_snapshot.file_stamp', side_effect=stamp):
+            saved = save_pdf(self.data, self.changes, dest, None, None)
+            save_pdf(self.data, {}, dest, **saved)
+        self.assertEqual(dest.read_bytes(), self.data)
+
     def test_repeat_save_and_restore_exact_original(self):
         first = save_pdf(self.data, self.changes, self.path, self.revision, self.stamp)
         second = save_pdf(self.data, {'0': [[1, 'kept']]}, self.path, **first)

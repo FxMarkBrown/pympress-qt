@@ -118,8 +118,8 @@ def check(window, renderer, pdf_path):
         expect(find('parallelButton'), 'selected', not sidebar)
         expect(find('sidebarButton'), 'selected', sidebar)
         left, timer, right = (find(name) for name in ('leftTools', 'timerTools', 'rightTools'))
-        assert left.x() + left.width() < timer.x()
-        assert timer.x() + timer.width() < right.x()
+        bounds = [(row.x(), row.x() + row.width()) for row in (left, timer, right)]
+        assert bounds[0][1] < bounds[1][0] and bounds[1][1] < bounds[2][0], (window.width(), bounds)
         current, upcoming, panel = (find(name) for name in ('current', 'next', 'panel'))
         assert panel.height() >= 125 and find('textTools').x() >= 0
         if sidebar:
@@ -268,7 +268,7 @@ def check(window, renderer, pdf_path):
             assert not session.blocked and not session.dirty
             window.requestActivate()
             QTest.qWait(60)
-        for width, height in ((760, 490), (1050, 685), (1180, 720), (1920, 1080), (1440, 900)):
+        for width, height in ((760, 490), (820, 560), (1050, 685), (1180, 720), (1920, 1080), (1440, 900)):
             window.resize(width, height)
             QTest.qWait(70)
             check_layout(False)
