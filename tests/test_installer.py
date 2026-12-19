@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Exercise the installer manifest and archive checks without installing Windows software."""
+"""Exercise release archives and installer manifests without installing software."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -12,7 +12,60 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+from scripts import build_standalone
 from scripts.windows import check_installer, installer
+
+
+class StandaloneArchiveTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.enterContext(patch.object(build_standalone, 'ROOT', self.root))
+        self.source = self.root / 'source'
+        self.launcher = self.source / 'PympressQt/PympressQt'
+        self.launcher.parent.mkdir(parents=True)
+        self.launcher.write_bytes(b'presenter')
+        self.dist = self.root / 'dist'
+        self.package = self.dist / 'PympressQt-1.2.3-linux-x86_64.tar.gz'
+        self.checksum = self.package.with_suffix('.gz.sha256')
+
+    def build(self):
+        build_standalone.archive(self.source, 'linux-x86_64', '1.2.3')
+
+    def test_validate_extracted_copy_before_exporting_archive_and_checksum(self):
+        def check(extracted, target, version):
+            self.assertFalse(self.package.exists())
+            self.assertFalse(self.checksum.exists())
+            self.assertEqual((target, version), ('linux-x86_64', '1.2.3'))
+            gui, _, _ = build_standalone.frozen_paths(extracted, target)
+            self.assertFalse(gui.samefile(self.launcher))
+            self.assertEqual(gui.read_bytes(), self.launcher.read_bytes())
+
+        with patch.object(build_standalone, 'smoke_test', side_effect=check) as smoke:
+            self.build()
+            smoke.assert_called_once()
+        digest = sha256(self.package.read_bytes()).hexdigest()
+        self.assertEqual(self.checksum.read_text('ascii'), f'{digest}  {self.package.name}\n')
+        with self.assertRaises(FileExistsError):
+            self.build()
+        self.assertEqual(sha256(self.package.read_bytes()).hexdigest(), digest)
+
+    def test_preserve_manifest_created_during_verification(self):
+        def create_manifest(*args):
+            self.checksum.write_bytes(b'other build')
+
+        with patch.object(build_standalone, 'smoke_test', side_effect=create_manifest):
+            with self.assertRaises(FileExistsError):
+                self.build()
+        self.assertFalse(self.package.exists())
+        self.assertEqual(self.checksum.read_bytes(), b'other build')
+
+    def test_failed_check_leaves_no_release_files(self):
+        with patch.object(build_standalone, 'smoke_test', side_effect=RuntimeError('startup failed')):
+            with self.assertRaisesRegex(RuntimeError, 'startup failed'):
+                self.build()
+        self.assertEqual(list(self.dist.iterdir()), [])
 
 
 class InstallerTests(unittest.TestCase):

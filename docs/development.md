@@ -86,7 +86,9 @@ python -m pip install . PyInstaller==6.22.3
 python scripts/build_standalone.py
 ```
 
-The build checks the frozen command line, opens an empty presenter, sends it a temporary PDF and waits for a rendered frame before archiving the directory or app bundle. Move any existing same-version archive and checksum out of `dist/` before repeating the build.
+The build extracts its own archive into a clean directory and tests the launchers from that copy. On macOS it also checks both launchers for arm64 and verifies the app bundle's ad hoc signature. This is an integrity check, not Apple notarization.
+
+The offscreen test starts an empty presenter, sends it a temporary PDF through the CLI and waits for a first-page frame larger than 4 MiB. It then sends `--quit` to exercise worker shutdown and shared-memory cleanup. Only a passing archive and its SHA-256 checksum are placed in `dist/`. Move any existing same-version archive and checksum out of `dist/` before repeating the build.
 
 ## Build without publishing
 
