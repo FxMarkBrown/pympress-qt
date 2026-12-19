@@ -32,6 +32,7 @@ pack_qml(share / 'qml', qml)
 resources = [(str(share / 'defaults.conf'), 'pympressqt/share')]
 resources.extend([
     (str(qml), 'pympressqt/share'),
+    (str(share / 'qml/FluentIcons-LICENSE.txt'), 'licenses/FluentIcons'),
     (str(share / 'pixmaps/pympressqt.png'), 'pympressqt/share/pixmaps'),
     (str(share / 'locale/pympressqt_*.qm'), 'pympressqt/share/locale'),
     (str(scripts / 'licenses'), 'licenses'),

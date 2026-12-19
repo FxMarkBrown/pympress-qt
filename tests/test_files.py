@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tests import SAMPLES
 from pympressqt.files import open_pdf
@@ -18,6 +19,25 @@ class FileTests(unittest.TestCase):
                 path.write_bytes(b'updated')
                 self.assertEqual(source.read(), b'original')
             self.assertEqual(path.read_bytes(), b'updated')
+
+    def test_finder_metadata_does_not_reload_the_pdf(self):
+        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtTest import QSignalSpy
+        from pympressqt.render.service import DocumentWatch
+
+        app = QCoreApplication.instance() or QCoreApplication([])
+        watch = DocumentWatch(app)
+        watch.path, watch.directory = '/slides/talk.pdf', '/slides'
+        watch.stamp = [1, 2, 300, 10, 10]
+        changed = QSignalSpy(watch.changed)
+        with patch('sys.platform', 'darwin'), patch.object(watch, '_arm_file'), patch.object(watch, '_stamp') as stamp:
+            stamp.return_value = [1, 2, 300, 10, 11]
+            watch._changed(watch.directory)
+            watch._changed(watch.path)
+            self.assertEqual(changed.count(), 0)
+            stamp.return_value = [1, 2, 300, 12, 12]
+            watch._changed(watch.path)
+            self.assertEqual(changed.count(), 1)
 
     def test_qt_watch_rearms_and_ignores_neighbors(self):
         from PySide6.QtCore import QCoreApplication

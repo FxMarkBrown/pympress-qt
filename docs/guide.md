@@ -6,7 +6,7 @@ Check [PympressQt Releases](https://github.com/FxMarkBrown/pympress-qt/releases)
 
 - **Windows x64:** The MSI installs for the current user in `%LOCALAPPDATA%\PympressQt`. The `-en-US` and `-zh-CN` suffixes select the installer language, not the presenter language. The installer adds a Start menu shortcut and a PDF **Open with** entry without changing your default reader. For the portable ZIP, extract the whole `PympressQt` folder. Keep `PympressQt.exe`, `PympressQt-cli.exe`, `PympressQt-render.exe` and `runtime` together.
 - **Linux x86_64:** Extract the `.tar.gz` archive and run `./PympressQt/PympressQt`. The build targets a desktop with glibc 2.34 or newer and system graphics libraries.
-- **macOS 15 or later, Apple Silicon:** Unzip `PympressQt.app` and move it to Applications. The app is not notarized. If system policy blocks it, use a source installation instead.
+- **macOS 15 or later, Apple Silicon:** Unzip `PympressQt.app` and move it to Applications. Use **Open With → PympressQt** in Finder to present a PDF without changing your default reader. The app is not notarized. If system policy blocks it, use a source installation instead.
 
 To install from source, clone [the PympressQt repository](https://github.com/FxMarkBrown/pympress-qt) and activate a Python 3.11–3.14 virtual environment. From the project root, run `python -m pip install .`, then `python -m pympressqt`.
 

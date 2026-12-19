@@ -5,6 +5,7 @@ from hashlib import file_digest
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
+FAILURES = re.compile(rb'Traceback|libpyside:|FT_New_?Face failed|\.qml:\d+:|failed to load component|FluentIcons\.ttf'
+                      rb'|missing font family .Segoe (Fluent Icons|MDL2 Assets)')
 
 
 def require_platform():
@@ -36,10 +39,86 @@ def frozen_paths(output, target):
     return folder / 'PympressQt', folder / 'PympressQt-cli', folder / 'runtime'
 
 
+def verify_macos_app(app, version):
+    """Check what Launch Services sees, not just the executable we run directly."""
+    with (app / 'Contents/Info.plist').open('rb') as stream:
+        info = plistlib.load(stream)
+    expected = {'CFBundleExecutable': 'PympressQt', 'CFBundleIdentifier': 'io.github.pympressqt',
+                'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'LSMinimumSystemVersion': '15.0'}
+    for key, value in expected.items():
+        if info.get(key) != value:
+            raise RuntimeError(f'Expected {key}={value!r} in Info.plist, got {info.get(key)!r}')
+    if info.get('LSBackgroundOnly') or info.get('LSUIElement'):
+        raise RuntimeError('PympressQt must be a foreground application')
+    types = info.get('CFBundleDocumentTypes', [])
+    if not any(item.get('CFBundleTypeRole') == 'Viewer' and item.get('LSHandlerRank') == 'Alternate'
+               and 'com.adobe.pdf' in item.get('LSItemContentTypes', []) for item in types):
+        raise RuntimeError('Missing PDF viewer registration in Info.plist')
+    for name in ('PympressQt', 'PympressQt-cli'):
+        subprocess.run(['lipo', app / 'Contents/MacOS' / name, '-verify_arch', 'arm64'], check=True)
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
+
+
+def wait_for(process, log, description, probe):
+    deadline = monotonic() + 60
+    while monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f'Frozen presenter exited with {process.returncode} before {description}')
+        if log.exists() and (result := probe(log.read_text(errors='replace'))):
+            return result
+        sleep(0.25)
+    raise RuntimeError(f'Frozen presenter timed out waiting for {description}')
+
+
+def check_finder_open(app, cli, home, env, log):
+    """Use Launch Services and Cocoa on a disposable macOS runner, not a local desktop."""
+    from tests import SAMPLES
+    from tests.pdf_fixtures import make_pdf, presenter_pdf
+
+    first, second = home / SAMPLES['file_with_hash'], home / SAMPLES['file_with_spaces']
+    first.write_bytes(presenter_pdf())
+    second.write_bytes(make_pdf([b'1 0 0 rg 0 0 500 500 re f'], [(500, 500)]))
+    log.unlink()
+    errors = home / 'cocoa.log'
+    errors.touch()
+    command = ['open', '-W', '-n', '-a', app, '--env', f'HOME={home}', '--env', 'QT_QPA_PLATFORM=cocoa',
+               '--env', 'QT_QUICK_BACKEND=software', '--stderr', errors, first, '--args', '--log', 'DEBUG']
+
+    def rendered(text, square):
+        for width, height in re.findall(r'Received PDF frame (\d+)x(\d+) .*?; page 1,', text):
+            if (width == height) == square:
+                return True
+
+    with subprocess.Popen(command) as process:
+        try:
+            wait_for(process, log, 'cold PDF open', lambda text: rendered(text, False))
+            subprocess.run(['open', '-a', app, second], check=True, timeout=30)
+            wait_for(process, log, 'warm PDF open', lambda text: rendered(text, True))
+            # Include delayed file-system notifications from Launch Services.
+            sleep(1)
+            if log.read_text().count('PDF open round trip') != 2:
+                raise RuntimeError('Unexpected PDF reload after a Finder open')
+            subprocess.run([cli, '--quit'], cwd=home, env=env, timeout=30, check=True)
+            if process.wait(timeout=30) or FAILURES.search(errors.read_bytes()):
+                raise RuntimeError('Cocoa launch failed')
+            print('Cocoa opened both documents through Launch Services without extra reloads')
+        except Exception:
+            for path in (log, errors):
+                if path.exists():
+                    print(path.read_text(errors='replace')[-4000:], file=sys.stderr)
+            if process.poll() is None:
+                # The child is `open -W`, not the app launched by Launch Services.
+                process.kill()
+                subprocess.run([cli, '--quit'], cwd=home, env=env, timeout=30)
+            raise
+
+
 def smoke_test(output, target, version):
     """Exercise frozen imports, the Qt worker and an actual rendered PDF frame."""
     gui, cli, runtime = frozen_paths(output, target)
     required = (gui, cli, runtime / 'pympressqt/share/qml/Presenter.qml',
+                runtime / 'pympressqt/share/qml/FluentIcons.ttf',
+                runtime / 'pympressqt/share/qml/FluentIcons-LICENSE.txt',
                 runtime / 'pympressqt/share/locale/pympressqt_zh_CN.qm', runtime / 'PySide6/Qt/qml',
                 runtime / 'PySide6/Qt/translations/qtbase_zh_CN.qm',
                 runtime / 'PySide6/Qt/translations/qtdeclarative_zh_CN.qm')
@@ -48,9 +127,7 @@ def smoke_test(output, target, version):
         raise RuntimeError(f'Incomplete standalone bundle: {missing}')
 
     if target.startswith('macos-'):
-        for launcher in (gui, cli):
-            subprocess.run(['lipo', launcher, '-verify_arch', 'arm64'], check=True)
-        subprocess.run(['codesign', '--verify', '--deep', '--strict', output / 'PympressQt.app'], check=True)
+        verify_macos_app(output / 'PympressQt.app', version)
 
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(('QT_', 'QML_', 'PYTHON', 'PYI_'))
@@ -83,28 +160,17 @@ def smoke_test(output, target, version):
                 if match and int(match[1]) * int(match[2]) * 4 > 4 * 1024**2:
                     return line
 
-        def wait_for(description, probe):
-            deadline = monotonic() + 60
-            while monotonic() < deadline:
-                if process.poll() is not None:
-                    raise RuntimeError(f'Frozen presenter exited with {process.returncode} before {description}')
-                if log.exists() and (result := probe(log.read_text(errors='replace'))):
-                    return result
-                sleep(0.25)
-            raise RuntimeError(f'Frozen presenter timed out waiting for {description}')
-
         with errors.open('wb') as stderr, subprocess.Popen(
                 [gui, '--log', 'DEBUG'], cwd=home, env=env, stdout=subprocess.DEVNULL, stderr=stderr) as process:
             try:
-                wait_for('display setup', lambda text: 'display setup' in text)
+                wait_for(process, log, 'display setup', lambda text: 'display setup' in text)
                 if 'Received PDF frame' in log.read_text(errors='replace'):
                     raise RuntimeError('PympressQt opened a PDF before one was selected')
                 subprocess.run([cli, deck], cwd=home, env=env, timeout=30, check=True)
-                print(wait_for('a first-page frame larger than 4 MiB', large_frame))
+                print(wait_for(process, log, 'a first-page frame larger than 4 MiB', large_frame))
                 # Exercise normal shutdown, including the presenter's shared-memory cleanup.
                 subprocess.run([cli, '--quit'], cwd=home, env=env, timeout=30, check=True)
-                failures = rb'Traceback|libpyside:|FT_New_?Face failed|\.qml:\d+:|failed to load component'
-                if process.wait(timeout=30) or re.search(failures, errors.read_bytes()):
+                if process.wait(timeout=30) or FAILURES.search(errors.read_bytes()):
                     raise RuntimeError(f'Frozen presenter failed (exit code {process.returncode})')
             except Exception:
                 if log.exists():
@@ -114,6 +180,9 @@ def smoke_test(output, target, version):
             finally:
                 if process.poll() is None:
                     process.kill()
+
+        if target.startswith('macos-') and os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted':
+            check_finder_open(output / 'PympressQt.app', cli, home, env, log)
 
 
 def archive(output, target, version):

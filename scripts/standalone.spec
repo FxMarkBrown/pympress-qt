@@ -56,6 +56,11 @@ if sys.platform == 'darwin':
     app = BUNDLE(bundle, name='PympressQt.app', icon=os.environ['PYMPRESSQT_ICNS'],
                  bundle_identifier='io.github.pympressqt',
                  version=__version__, info_plist={
+                     # COLLECT inherits console=True from the last EXE (the CLI).
+                     # The app itself must be a foreground document viewer.
+                     'LSBackgroundOnly': False,
+                     'LSMinimumSystemVersion': '15.0',
+                     'CFBundleVersion': __version__,
                      'NSPrincipalClass': 'NSApplication',
                      'NSHighResolutionCapable': True,
                      'NSAppleScriptEnabled': False,

@@ -3,6 +3,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+import plistlib
 import runpy
 import sys
 from tempfile import TemporaryDirectory
@@ -32,6 +33,25 @@ class StandaloneArchiveTests(unittest.TestCase):
 
     def build(self):
         build_standalone.archive(self.source, 'linux-x86_64', '1.2.3')
+
+    def test_macos_launch_services_requires_a_foreground_pdf_viewer(self):
+        app = self.source / 'PympressQt.app'
+        plist = app / 'Contents/Info.plist'
+        plist.parent.mkdir(parents=True)
+        info = dict(CFBundleExecutable='PympressQt', CFBundleIdentifier='io.github.pympressqt',
+                    CFBundleVersion='1.2.3', CFBundleShortVersionString='1.2.3', LSMinimumSystemVersion='15.0',
+                    CFBundleDocumentTypes=[dict(CFBundleTypeRole='Viewer', LSHandlerRank='Alternate',
+                                                LSItemContentTypes=['com.adobe.pdf'])])
+        with patch.object(build_standalone.subprocess, 'run') as command:
+            for key, value in [('LSBackgroundOnly', True), ('LSUIElement', True), ('CFBundleDocumentTypes', []),
+                               ('CFBundleExecutable', 'PympressQt-cli'), ('CFBundleVersion', '1.0.0')]:
+                plist.write_bytes(plistlib.dumps({**info, key: value}))
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    build_standalone.verify_macos_app(app, '1.2.3')
+            command.assert_not_called()
+            plist.write_bytes(plistlib.dumps(info))
+            build_standalone.verify_macos_app(app, '1.2.3')
+            command.assert_called_with(['codesign', '--verify', '--deep', '--strict', app], check=True)
 
     def test_validate_extracted_copy_before_exporting_archive_and_checksum(self):
         def check(extracted, target, version):

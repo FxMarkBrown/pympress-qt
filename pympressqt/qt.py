@@ -9,7 +9,7 @@ from time import perf_counter
 
 _STARTED = perf_counter()
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QObject, Qt, QTimer, QTranslator, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QLocale, QObject, Qt, QTimer, QTranslator, QUrl
 
 from pympressqt import __version__, util
 from pympressqt.config import QtConfig, profile_path
@@ -34,11 +34,31 @@ def create_application(argv):
     """Use the native font database on desktop and a small explicit set in Windows offscreen tests."""
     from PySide6.QtGui import QGuiApplication
 
+    # Keep QtGui out of control-only CLI invocations. Override event() on the
+    # application itself, not a global filter on every event in the QML scene.
+    class PresenterApplication(QGuiApplication):
+        presenter = None
+        pending_pdf = None
+
+        def event(self, event):
+            if event.type() == QEvent.FileOpen:
+                url = event.url()
+                path = Path(url.toLocalFile())
+                if url.isLocalFile() and path.is_absolute() and path.is_file():
+                    # Finder can send the document before the QML window exists.
+                    if self.presenter is None:
+                        self.pending_pdf = url
+                    else:
+                        self.presenter.openPdf(url)
+                        _activate(self.presenter)
+                    return True
+            return super().event(event)
+
     if sys.platform != 'win32' or os.getenv('QT_QPA_PLATFORM') != 'offscreen':
-        return QGuiApplication(argv)
+        return PresenterApplication(argv)
     fonts = Path(os.environ['WINDIR']) / 'Fonts'
     if Path(os.getenv('QT_QPA_FONTDIR', fonts)) != fonts:
-        return QGuiApplication(argv)
+        return PresenterApplication(argv)
 
     # The offscreen FreeType plugin tries every .ttf in the directory, including
     # system files that are not font faces. Give it an empty search directory.
@@ -48,7 +68,7 @@ def create_application(argv):
     with TemporaryDirectory() as directory:
         os.environ['QT_QPA_FONTDIR'] = directory
         try:
-            app = QGuiApplication(argv)
+            app = PresenterApplication(argv)
             for name in ('msyh.ttc', 'msyhbd.ttc', 'segoeui.ttf', 'segoeuil.ttf', 'SegUIVar.ttf',
                          'SegoeIcons.ttf', 'segmdl2.ttf'):
                 if (fonts / name).is_file():
@@ -146,7 +166,8 @@ def load(engine, path=None, *, sidebar=None, notes=None, talk_time=0, config=Non
     if worker is None:
         worker = create_worker(renderer=renderer)
     engine.renderer = RenderService(engine, worker, config.cache_mib * 1024**2)
-    QGuiApplication.instance().aboutToQuit.connect(engine.renderer.close)
+    app = QGuiApplication.instance()
+    app.aboutToQuit.connect(engine.renderer.close)
     set_language(engine, config.language)
     engine.session = Session(engine, engine.renderer, config, talk_time)
     engine.session.languageChanged.connect(lambda language: set_language(engine, language))
@@ -173,6 +194,11 @@ def load(engine, path=None, *, sidebar=None, notes=None, talk_time=0, config=Non
     presenter = engine.rootObjects()[0]
     phase = perf_counter()
     engine.displays.attach(presenter, presenter.findChild(QObject, 'audience'))
+    app.presenter = presenter
+    if getattr(app, 'pending_pdf', None) is not None:
+        if path is None:
+            engine.session.open(app.pending_pdf, notes)
+        app.pending_pdf = None
     _startup_mark('display setup', phase)
     return presenter
 
@@ -186,6 +212,12 @@ def renderer_options(parser):
 def _set_log(level):
     logging.basicConfig(filename=util.get_log_path(), level=level)
     logging.getLogger().setLevel(level)
+
+
+def _activate(window):
+    if window.visibility() == window.Visibility.Minimized:
+        window.showNormal()
+    window.requestActivate()
 
 
 def _apply(window, session, request):
@@ -211,9 +243,7 @@ def _apply(window, session, request):
         else:
             session.control([ACTIONS[command][1] for command in request['actions']])
     if not request or 'pdf' in request:
-        if window.visibility() == window.Visibility.Minimized:
-            window.showNormal()
-        window.requestActivate()
+        _activate(window)
 
 
 def main(argv=None):
@@ -263,6 +293,12 @@ def main(argv=None):
             if not instance.claim():
                 if args.renderer:
                     parser.error('Use --new-instance to select another renderer while presenting.')
+                # Launch Services may have started the bundle while the CLI
+                # already owns this profile. Collect the initial Apple event.
+                if sys.platform == 'darwin' and not control_only and not args.pdf:
+                    app.processEvents()
+                    if app.pending_pdf is not None:
+                        request['pdf'] = app.pending_pdf.toLocalFile()
                 instance.forward(request)
                 return 0
         except (OSError, ValueError) as error:

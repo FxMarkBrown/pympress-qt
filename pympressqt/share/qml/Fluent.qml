@@ -33,6 +33,10 @@ QtObject {
                                    ? "Microsoft YaHei UI" : numerals
     readonly property string numerals: families.includes("Segoe UI Variable")
                                        ? "Segoe UI Variable" : families.includes("Segoe UI") ? "Segoe UI" : Application.font.family
-    readonly property string icons: families.includes("Segoe Fluent Icons")
-                                    ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
+    readonly property string nativeIcons: families.includes("Segoe Fluent Icons") ? "Segoe Fluent Icons"
+                                          : families.includes("Segoe MDL2 Assets") ? "Segoe MDL2 Assets" : ""
+    readonly property FontLoader fallbackIcons: FontLoader {
+        source: nativeIcons ? "" : "FluentIcons.ttf"
+    }
+    readonly property string icons: nativeIcons || fallbackIcons.name
 }

@@ -10,7 +10,7 @@ PympressQt 是基于 Pympress 的独立 Qt Quick 版本。讲者可以看到当�
 
 - **Windows x64**：安装 MSI 后从开始菜单启动，或完整解压 ZIP 并运行 `PympressQt.exe`。`en-US` 和 `zh-CN` 只决定安装程序的语言。安装不会更改系统默认 PDF 阅读器。
 - **Linux x86_64**：解压 `.tar.gz`，在解压目录运行 `./PympressQt/PympressQt`。
-- **macOS 15 及以上，Apple Silicon**：解压并将 `PympressQt.app` 移至“应用程序”。目前应用未公证；如果系统不允许启动，可以从源码运行。
+- **macOS 15 及以上，Apple Silicon**：解压并将 `PympressQt.app` 移至“应用程序”。在访达中右键点按 PDF，选择“打开方式 → PympressQt”即可放映，无需更改默认阅读器。目前应用未公证；如果系统不允许启动，可以从源码运行。
 
 从源码运行时，请先克隆 [PympressQt 仓库](https://github.com/FxMarkBrown/pympress-qt)，在仓库根目录激活 Python 3.11–3.14 虚拟环境，再执行：
 

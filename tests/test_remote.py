@@ -28,6 +28,15 @@ from pympressqt import __main__, qt
 qt.util.get_portable_config = lambda: None
 original = qt.load
 
+def create(argv, factory=qt.create_application):
+    from PySide6.QtGui import QFileOpenEvent
+    app = factory(argv)
+    if 'PYMPRESSQT_TEST_OPEN' in os.environ:
+        app.sendEvent(app, QFileOpenEvent(os.environ['PYMPRESSQT_TEST_OPEN']))
+    return app
+
+qt.create_application = create
+
 def observe(engine, *args, **kwargs):
     window = original(engine, *args, **kwargs)
     session = engine.session
@@ -107,6 +116,16 @@ class RemoteTests(unittest.TestCase):
         self.assertIn(b'No PDF is open', self.client('--next', success=False))
         self.client(str(self.pdf))
         self.wait(ready=True, count=6, page=0, audience=False)
+        self.client('--quit')
+        self.assertEqual(self.server.wait(timeout=10), 0)
+
+    def test_file_open_before_presenter_exists(self):
+        deck = self.root / SAMPLES['file_with_hash']
+        self.pdf.rename(deck)
+        self.env['PYMPRESSQT_TEST_OPEN'] = str(deck)
+        self.start()
+        state = self.wait(ready=True, count=6, page=0, audience=False)
+        self.assertEqual(Path(state['source']), deck)
         self.client('--quit')
         self.assertEqual(self.server.wait(timeout=10), 0)
 

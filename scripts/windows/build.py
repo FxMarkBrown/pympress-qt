@@ -23,7 +23,7 @@ def pack_qml(source, target):
     root = ET.Element('RCC')
     group = ET.SubElement(root, 'qresource', prefix='/pympressqt/qml')
     for path in sorted(source.iterdir()):
-        if path.name == 'qmldir' or path.suffix == '.qml':
+        if path.name in ('qmldir', 'FluentIcons.ttf') or path.suffix == '.qml':
             ET.SubElement(group, 'file', alias=path.name).text = path.resolve().as_posix()
     with TemporaryDirectory() as folder:
         manifest = Path(folder) / 'presenter.qrc'

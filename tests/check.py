@@ -1,13 +1,15 @@
 """Run the presenter interactions without opening a desktop window on Windows."""
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from shutil import copyfile
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QUrl
-from PySide6.QtGui import QGuiApplication, QWindow, QInputDevice, QPointingDevice, QTabletEvent
+from PySide6.QtGui import (QFileOpenEvent, QFont, QFontDatabase, QGuiApplication, QInputDevice, QPointingDevice,
+                           QRawFont, QTabletEvent, QWindow)
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtTest import QTest
 
@@ -29,12 +31,25 @@ if '--installed' in sys.argv[1:]:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pympressqt.config import QtConfig
-from pympressqt.qt import _apply, load, renderer_options
+from pympressqt.qt import SHARE, _apply, load, renderer_options
 from tests.offscreen import create_offscreen, find_item
 from pympressqt.render.scheduler import Frame, Scheduler
 from tests.pdf_fixtures import interactive_pdf, make_pdf, presenter_pdf
 from pympressqt.pages import PdfPage
 from tests import SAMPLES
+
+
+def check_icons():
+    """The installed fallback must cover every icon, even on a host with Segoe."""
+    folder = SHARE / 'qml'
+    font = QRawFont(str(folder / 'FluentIcons.ttf'), 16)
+    assert font.isValid() and font.familyName() == 'PympressQtIcons'
+    codes = {int(code, 16) for item in folder.glob('*.qml')
+             for code in re.findall(r'\\u([eEfF][0-9a-fA-F]{3})', item.read_text('utf8'))}
+    assert codes and all(font.supportsCharacter(code) for code in codes)
+    if not {'Segoe Fluent Icons', 'Segoe MDL2 Assets'}.intersection(QFontDatabase.families()):
+        assert QRawFont.fromFont(QFont(font.familyName())).familyName() == font.familyName()
+    print(f'Fluent icon coverage OK ({len(codes)} glyphs)')
 
 
 def check_scheduler():
@@ -148,7 +163,11 @@ def check(window, renderer, pdf_path):
     assert window.title() == 'PympressQt' and not renderer.process.processId()
     assert find('emptyTitle').property('text') == 'Open a PDF presentation to begin.'
     assert not find('outputButton').property('enabled')
-    window.openPdf(QUrl.fromLocalFile(str(pdf_path)))
+    app = QGuiApplication.instance()
+    app.sendEvent(app, QFileOpenEvent(QUrl('https://example.org/talk.pdf')))
+    app.sendEvent(app, QFileOpenEvent(str(pdf_path.parent)))
+    assert not renderer.process.processId() and window.property('session').source.isEmpty()
+    app.sendEvent(app, QFileOpenEvent(str(pdf_path)))
     expect(window, 'count', 6)
     expect(find('current'), 'ready', True)
     expect(find('next'), 'ready', True)
@@ -1418,10 +1437,14 @@ def check(window, renderer, pdf_path):
         expect(find('unsavedCancel'), 'activeFocus', True)
         press(Qt.Key_Escape)
         assert session.dirty and not session.blocked and window.property('ready')
-        window.openPdf(QUrl.fromLocalFile(str(pdf_path)))
+        # A Finder request is interactive, unlike a remote CLI command. It must
+        # ask before replacing the edited PDF and retain its target until confirmed.
+        app.sendEvent(app, QFileOpenEvent(QUrl.fromLocalFile(str(pdf_path))))
         expect(find('unsaved'), 'opened', True)
+        assert session.dirty and Path(session.source.toLocalFile()) == path
         click('unsavedExtra')
         expect(find('current'), 'ready', True)
+        assert Path(session.source.toLocalFile()) == pdf_path
         assert not session.dirty and not renderer.backup.isAttached()
         assert not prepare_pdf(path.read_bytes())[1]['comments']
 
@@ -1511,6 +1534,7 @@ def main():
         except RuntimeError as exc:
             raise RuntimeError('\n'.join(errors) or str(exc)) from exc
         try:
+            check_icons()
             check(window, engine.renderer, pdf_path)
             assert not errors, errors
             if args.installed:

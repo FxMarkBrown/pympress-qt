@@ -108,6 +108,10 @@ class DocumentWatch(QObject):
             if self.path in self.observer.files():
                 self.observer.removePath(self.path)
         self._arm_file()
+        # Launch Services can update Finder metadata just after opening a PDF.
+        # Ignore ctime-only notifications here, not in the save conflict checks.
+        if sys.platform == 'darwin' and previous and self.stamp and previous[:4] == self.stamp[:4]:
+            return
         if path == self.path or self.stamp != previous:
             self.changed.emit()
 

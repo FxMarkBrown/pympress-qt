@@ -57,6 +57,8 @@ pympressqt = [
     "share/defaults.conf",
     "share/qml/*.qml",
     "share/qml/qmldir",
+    "share/qml/FluentIcons.ttf",
+    "share/qml/FluentIcons-LICENSE.txt",
     "share/locale/pympressqt_*.qm",
     "share/pixmaps/pympressqt.png",
     "share/pixmaps/pympressqt.ico",
