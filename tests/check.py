@@ -582,10 +582,14 @@ def check(window, renderer, pdf_path):
     before_report = audience.grabWindow()
     press(Qt.Key_T, Qt.ControlModifier)
     expect(find('timingReport'), 'opened', True)
+    expect(find('reportRows'), 'activeFocus', True)
     assert find('reportRows').property('count') >= 2
     assert audience.findChild(QObject, 'timingReport') is None and audience.grabWindow() == before_report
     assert session.timingReport()['visits'] >= 4
     press(Qt.Key_Escape)
+    # Shortcuts remain disabled until the modal report finishes its exit transition.
+    expect(find('timingReport'), 'visible', False)
+    expect(window, 'fileCommands', True)
     press(Qt.Key_P, Qt.ControlModifier | Qt.ShiftModifier)
     expect(find('autoplayDialog'), 'opened', True)
     find('autoFirst').setProperty('text', '1')
