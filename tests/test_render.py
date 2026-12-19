@@ -193,6 +193,17 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(bytes(slot.constData()[:frame.cost]), bytes(frame.cost))
         self.writer.close()  # Fails if native bitmap storage still holds an exported view.
 
+    def test_empty_presenter_does_not_read_an_unstarted_worker(self):
+        from PySide6.QtCore import QProcess
+        from PySide6.QtQml import QQmlEngine
+        from pympressqt.render.service import RenderService
+
+        self.engine = QQmlEngine()
+        service = RenderService(self.engine, QProcess())
+        with patch.object(service.process, 'readAllStandardOutput') as drain:
+            service.close()
+            drain.assert_not_called()
+
     def test_recovery_requires_a_complete_backup(self):
         from PySide6.QtCore import QProcess
         from PySide6.QtQml import QQmlEngine

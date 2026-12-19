@@ -615,7 +615,9 @@ class RenderService(QObject):
             if not self.closed or not self.process.waitForFinished(500):
                 self.process.kill()
                 self.process.waitForFinished(1000)
-        self.process.readAllStandardOutput()
+        # An empty presenter never starts the worker; a finished one may still have buffered replies.
+        if self.process.isReadable():
+            self.process.readAllStandardOutput()
         if isinstance(running, MediaRequest):
             self.mediaReady.emit(running, '')
         if self.media_job:
