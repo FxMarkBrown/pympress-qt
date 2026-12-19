@@ -73,4 +73,14 @@ jobs:
       - name: Run unit tests
         run: python -B -m unittest discover -s tests -t . -v
       - name: Check the installed presenter without checkout imports
-        run: python -I -B -u tests/check.py --installed
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/presenter.log"
+          if ! python -I -B -u tests/check.py --installed 2>&1 | tee "$log"; then
+            # Include the failing assertion in the job summary, not just the exit code.
+            trace=$(tail -n 14 "$log" | cut -c 1-400)
+            trace=${trace//%/%25}
+            trace=${trace//$'\r'/%0D}
+            echo "::error title=Presenter check failed::${trace//$'\n'/%0A}"
+            exit 1
+          fi
