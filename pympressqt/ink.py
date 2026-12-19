@@ -307,12 +307,11 @@ class InkLayer(QQuickPaintedItem):
         item.heightChanged.connect(self.resize)
         ink.damaged.connect(self.invalidate)
         self.resize()
-        self.invalidate(QRectF(), 0)
 
     @Slot()
     def resize(self):
-        self.cache = None
         self.setSize(self.parentItem().size())
+        self.invalidate(QRectF(), 0)
 
     def _transform(self):
         view = self.ink.view
@@ -327,7 +326,9 @@ class InkLayer(QQuickPaintedItem):
         self.setVisible(self.ink.marked or self.ink.stroke is not None)
         if not width:
             self.cache = None
-            self.update()
+            # Qt merges dirty rectangles until the next paint. Keep the whole
+            # new surface dirty even if a pen sample arrives in the same frame.
+            self.update(self.boundingRect().toAlignedRect())
             return
         margin = self.weight(width) / 2 + 2
         rect = self._transform().mapRect(bounds).adjusted(-margin, -margin, margin, margin)

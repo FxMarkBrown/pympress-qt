@@ -1057,6 +1057,19 @@ def check(window, renderer, pdf_path):
         assert before == (renderer.stats['renders'], renderer.generation)
         assert not window.property('session').dirty
         press(Qt.Key_5)
+        # Coalesce a pen tap and a layout change in one frame, in both orders.
+        # A partial update must not clip the old ink out of the resized layer.
+        ink.begin(.5, .5, False)
+        ink.finish()
+        session.sidebar = True
+        verify_panel('current', '#ef2929')
+        session.sidebar = False
+        ink.begin(.25, .5, False)
+        ink.finish()
+        verify_panel('current', '#ef2929')
+        assert audience.grabWindow().pixelColor(240, 270).name() == '#ef2929'
+        press(Qt.Key_Delete)
+        verify_panel('current', '#ffffff')
         click('current')
         press(Qt.Key_V)
         verify_panel('current', '#ef2929')
