@@ -405,6 +405,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(session.previewPages, [])
         session.renderer.publish(8)
         self.assertEqual(session.previewPages, [1])
+        self.assertEqual(session.renderer.lookahead, [1, 2, 3, 4])
         draft = session.preferences()
         draft['panes']['previews'] = 4
         self.assertTrue(session.applyPreferences(draft))
@@ -419,13 +420,16 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(session.previewPages, [4])
         session._advance()
         self.assertEqual(session.previewPages, [])
+        self.assertEqual(session.renderer.lookahead, [])
         session.startAutoplay(2, 4, 1000, True)
         session._advance()
         self.assertEqual(session.previewPages, [4, 2])
+        self.assertEqual(session.renderer.lookahead, [4, 2])
         session._advance()
         self.assertEqual(session.previewPages, [2, 3])
         session.stopAutoplay()
         self.assertEqual(session.previewPages, [5, 6, 7])
+        self.assertEqual(session.renderer.lookahead, [5, 6, 7])
 
     def test_autoplay_hold_resume_stop_and_history(self):
         from pympressqt.session import Session

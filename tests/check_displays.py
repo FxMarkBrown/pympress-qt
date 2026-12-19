@@ -60,8 +60,7 @@ def check(app, window, engine):
 
     def pixels(width, height):
         def ready():
-            frames = [frame for (view, frame, priority), _ in requests.call_args_list
-                      if view == renderer.output and priority == 0]
+            frames = [frame for (_, frame, priority), _ in requests.call_args_list if priority == 0]
             return (output.property('ready') and frames and (frames[-1].width, frames[-1].height) == (width, height)
                     and any(frame.covers(frames[-1]) for frame in renderer.scheduler.cache))
         wait(ready)
@@ -160,9 +159,10 @@ def check(app, window, engine):
     print('Settings cancel/apply, deferred routing, per-screen placement and notes OK')
 
     assert session.startAutoplay(0, 1, 10000, True)
+    output_view = next(view for (view, _, priority), _ in reversed(requests.call_args_list) if priority == 0)
     displays._remove(projector)
     assert not audience.isVisible() and not session.autoplay and not output.property('ready')
-    wait(lambda: renderer.output is None and renderer.scheduler.prediction is None)
+    wait(lambda: output_view not in renderer._viewports and not renderer.scheduler.predictions)
     assert displays.target == AUTO and window.visibility() == QWindow.Windowed
     toggle_output()
     wait(lambda: prompt.property('opened'))

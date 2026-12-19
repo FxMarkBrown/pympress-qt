@@ -90,9 +90,11 @@ def measure(engine, path, width, backend):
         return (renderer.busy is None and not renderer.timer.isActive() and
                 renderer.scheduler.next_frame() is None and output.property('ready') and current.property('ready'))
 
-    def turn(page):
+    def turn(page, *, cold=False):
         start = perf_counter()
         engine.session.gotoPage(page)
+        assert output.property('ready') != cold, (page, 'unexpected cache state')
+        assert not cold or output.property('holding'), page
         wait(lambda: output.property('ready') and output.property('presented') == page)
         # Include composition and readback rather than just timing a property change.
         image = audience.grabWindow()
@@ -103,18 +105,20 @@ def measure(engine, path, width, backend):
         return elapsed
 
     # QML debounces resize requests. A ready frame at the old size is not
-    # a warmed-up projector. Wait for both the current and predicted rasters.
+    # a warmed-up projector. Wait for the current slide and the full lookahead.
     def warmed():
         pages = {f.page for f in renderer.scheduler.cache if f.width == width and f.height == height}
-        return {0, 1} <= pages and idle()
+        return set(range(5)) <= pages and idle()
 
     wait(warmed)
     print(f'First advance: {turn(1):.2f} ms')
     for page in (2, 3, 0):
         turn(page)
-    for description, pages in [('Cached', [1, 2, 3, 0] * 6), ('Cold', range(6, 54, 2))]:
+    # Walk backwards through untouched slides so forward prefetch cannot turn
+    # the cold sample into a cache-hit benchmark.
+    for description, pages in [('Cached', [1, 2, 3, 0] * 6), ('Cold', range(54, 6, -2))]:
         before = renderer.stats.copy()
-        times = sorted(turn(page) for page in pages)
+        times = sorted(turn(page, cold=description == 'Cold') for page in pages)
         delta = renderer.stats - before
         p95 = times[ceil(.95 * len(times)) - 1]
         print(f'{description} n={len(times)} median={median(times):.2f} ms p95={p95:.2f} ms'

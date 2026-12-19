@@ -110,6 +110,7 @@ class Session(QObject):
         self._deferred = None
         self.pageChanged.connect(self.upcomingChanged)
         self.autoplayChanged.connect(self.upcomingChanged)
+        self.upcomingChanged.connect(self._prefetch)
         self.pageChanged.connect(self._record_page)
         self.pageChanged.connect(self._turn_ink)
         self.pageChanged.connect(self.commentsChanged)
@@ -351,20 +352,24 @@ class Session(QObject):
     def upcoming(self):
         return self._following(self.page)
 
-    @Property('QVariantList', notify=upcomingChanged)
-    def previewPages(self):
-        """Follow logical slide order, wrapping at most once and never previewing this slide."""
+    def _upcoming_pages(self, limit):
+        """Follow logical slide order, wrapping at most once and never revisiting this slide."""
         count = len(self.navigation.page_map)
-        if not count:
-            return []
         result = []
         target = self.upcoming
-        for _ in range(self.config.panes['previews']):
+        for _ in range(limit):
             if not 0 <= target < count or target == self.page:
                 break
             result.append(target)
             target = self._following(target)
         return result
+
+    def _prefetch(self):
+        self.renderer.set_lookahead(self._upcoming_pages(4))
+
+    @Property('QVariantList', notify=upcomingChanged)
+    def previewPages(self):
+        return self._upcoming_pages(self.config.panes['previews'])
 
     @Slot(result='QVariantMap')
     def autoplaySettings(self):

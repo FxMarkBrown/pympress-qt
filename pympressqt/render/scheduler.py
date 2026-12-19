@@ -33,7 +33,7 @@ class Frame(NamedTuple):
 
 
 class Scheduler:
-    """One outstanding request per view and at most one predicted output page.
+    """One outstanding request per view plus a bounded, replaceable lookahead.
 
     The caller asks for the next frame only when the worker is free. A delivered
     view keeps its own display reference and never resubmits just because the LRU
@@ -46,13 +46,13 @@ class Scheduler:
         self.bytes = 0
         self.peak = 0
         self.waiting = {}
-        self.prediction = None
+        self.predictions = []
 
     def clear(self):
         self.cache.clear()
         self.bytes = 0
         self.waiting.clear()
-        self.prediction = None
+        self.predictions.clear()
 
     def lookup(self, frame):
         if frame not in self.cache:
@@ -68,24 +68,28 @@ class Scheduler:
             self.waiting[view] = (priority, frame)
         return hit
 
-    def predict(self, frame):
-        self.prediction = None
-        if frame.cost <= self.budget and self.lookup(frame) is None:
-            self.prediction = frame
+    def predict(self, frames):
+        """Keep the nearest frames, leaving half the cache for live pages and history."""
+        self.predictions.clear()
+        remaining = self.budget // 2
+        for frame in frames:
+            # Charge hits too, so repeated plans cannot grow past the limit.
+            remaining -= frame.cost
+            if remaining < 0:
+                break
+            if self.lookup(frame) is None:
+                self.predictions.append(frame)
 
     def next_frame(self):
         # Merge different resolutions of the same PDF page before dispatch.
         if not self.waiting:
-            return self.prediction
+            return self.predictions[0] if self.predictions else None
         _, first = min(self.waiting.values(), key=lambda item: item[0])
         largest = max((k for _, k in self.waiting.values() if k.covers(first)), key=lambda k: k.cost)
-        if self.prediction is not None and self.prediction.covers(largest):
-            return self.prediction
-        return largest
+        return next((k for k in self.predictions if k.covers(largest)), largest)
 
     def needed(self, frame):
-        return ((self.prediction is not None and frame.covers(self.prediction)) or
-                any(frame.covers(key) for _, key in self.waiting.values()))
+        return frame in self.predictions or any(frame.covers(key) for _, key in self.waiting.values())
 
     def reserve(self, frame):
         """Make room in LRU order. Only recycle an already evicted buffer of the same shape."""
@@ -104,11 +108,9 @@ class Scheduler:
     def complete(self, frame, image):
         """Only notify views that still need this result. Discard abandoned work."""
         views = [v for v, (_, key) in self.waiting.items() if frame.covers(key)]
-        predicted = self.prediction is not None and frame.covers(self.prediction)
-        if predicted:
-            self.prediction = None
-        if not views and not predicted:
+        if not views and frame not in self.predictions:
             return []
+        self.predictions = [key for key in self.predictions if not frame.covers(key)]
         for v in views:
             del self.waiting[v]
         if image is None:

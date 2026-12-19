@@ -70,7 +70,7 @@ def check_scheduler():
     assert not queue.complete(second, object()) and second not in queue.cache
     queue.complete(third, object())
     assert queue.lookup(small) == first
-    queue.predict(second)
+    queue.predict([second])
     queue.complete(second, object())
     assert list(queue.cache) == [first, second] and queue.bytes == queue.budget
     assert queue.lookup(first._replace(generation=2)) is None
@@ -92,6 +92,16 @@ def check(window, renderer, pdf_path):
                 return
             QTest.qWait(20)
         raise AssertionError((obj.objectName(), prop, obj.property(prop), expected))
+
+    def wait_for(predicate, title):
+        for _ in range(500):
+            if predicate():
+                return
+            QTest.qWait(20)
+        raise AssertionError((title, renderer.error, renderer.busy, renderer.watch.path, renderer.generation))
+
+    def wait_for_rasters():
+        wait_for(lambda: renderer.busy is None and renderer.scheduler.next_frame() is None, 'frame queue')
 
     def press(key, modifiers=Qt.NoModifier):
         QTest.keyClick(window, key, modifiers)
@@ -742,30 +752,23 @@ def check(window, renderer, pdf_path):
     first_frame = audience.grabWindow()
     # Hold the audience in the same state as a pending frame, longer than a slide interval.
     output.setProperty('refreshing', True)
-    predicted = []
-    predict = renderer.scheduler.predict
-
-    def remember(frame):
-        predicted.append(frame.page)
-        predict(frame)
-    renderer.scheduler.predict = remember
-    try:
-        assert session.startAutoplay(0, 1, 350, True)
-        expect(window, 'holdSlides', True)
-        QTest.qWait(500)
-        assert window.property('page') == 0 and not session._advance_timer.isActive()
-        output.setProperty('refreshing', False)
-        expect(window, 'holdSlides', False)
-        expect(window, 'page', 1)
-        session.stopAutoplay()
-        assert predicted and predicted[-1] == 0, predicted
-        session.reset_time()
-        window.gotoPage(0)
-        expect(output, 'ready', True)
-        assert predicted[-1] == 1, predicted
-    finally:
-        renderer.scheduler.predict = predict
+    assert session.startAutoplay(0, 1, 350, True)
+    expect(window, 'holdSlides', True)
+    QTest.qWait(500)
+    assert window.property('page') == 0 and not session._advance_timer.isActive()
+    output.setProperty('refreshing', False)
+    expect(window, 'holdSlides', False)
+    expect(window, 'page', 1)
+    assert renderer._lookahead == [0]
+    session.stopAutoplay()
+    session.reset_time()
+    window.gotoPage(0)
+    expect(output, 'ready', True)
+    assert renderer._lookahead == [1, 2, 3, 4]
     print('Slow audience frame holds the interval and output prefetch wraps inside the loop OK')
+    # Force a miss even if this six-slide deck has already been fully warmed.
+    wait_for_rasters()
+    renderer.scheduler.clear()
     window.gotoPage(4)
     expect(output, 'holding', True)
     expect(output, 'ready', False)
@@ -838,6 +841,28 @@ def check(window, renderer, pdf_path):
         red, green, blue = '#ff0000', '#00ff00', '#0000ff'
         left_red = b'1 0 0 rg 0 0 960 540 re f 0 1 0 rg 960 0 960 540 re f'
         top_red = b'1 0 0 rg 0 540 960 540 re f 0 1 0 rg 0 0 960 540 re f'
+        left_blue = b'0 0 1 rg 0 0 960 540 re f 1 1 0 rg 960 0 960 540 re f'
+        open_test('lookahead', [left_red, left_blue] * 10, 'RIGHT', 20, sizes=[(1920, 540)] * 20)
+        wait_for_rasters()
+        panes = [find(name) for name in ('current', 'next', 'embeddedNotes')]
+        assert {key.page for key in renderer.scheduler.cache} == set(range(5))
+        # Three rapid turns without a single event-loop iteration, even without a projector.
+        for page in (1, 2, 3):
+            window.gotoPage(page)
+            assert all(item.property('ready') for item in panes)
+            assert [item.property('presented') for item in panes] == [page, page + 1, page]
+        before = window.grabWindow()
+        window.gotoPage(16)
+        assert all(item.property('holding') and not item.property('ready') for item in panes)
+        pending = window.grabWindow()
+        for item in panes:
+            point = center(item.objectName())
+            assert pending.pixelColor(point) == before.pixelColor(point)
+        verify_panel('current', red)
+        verify_panel('next', blue)
+        verify_panel('embeddedNotes', green)
+        print('Single-screen lookahead, rapid turns and cold jump without clearing slides or notes OK')
+
         for name, stream, size, initial, flipped in (
                 ('horizontal', left_red, (1920, 540), 'RIGHT', 'LEFT'),
                 ('vertical', top_red, (960, 1080), 'BOTTOM', 'TOP')):
@@ -901,6 +926,8 @@ def check(window, renderer, pdf_path):
         colors = [b'1 0 0', b'0 1 0', b'0 0 1', b'1 0 1', b'1 1 0']
         streams = [color + b' rg 0 0 960 960 re f' for color in colors]
         open_test('paired', streams, 'NONE', 5)
+        wait_for_rasters()
+        renderer.scheduler.clear()
         window.gotoPage(2)
         renderer._dispatch()
         assert renderer.busy is not None
@@ -1180,14 +1207,6 @@ def check(window, renderer, pdf_path):
         assert not renderer.bookmarks and not renderer.links and not renderer.comments
         print('Outline navigation, cancellation, remapping, unchanged source and clean document swap OK')
 
-        def wait_for(predicate, title):
-            for _ in range(500):
-                if predicate():
-                    return
-                QTest.qWait(20)
-            raise AssertionError((title, renderer.error, renderer.busy, renderer.watch.path,
-                                  renderer.generation))
-
         def wait_reload(previous):
             wait_for(lambda: renderer.generation > previous and not renderer.error, 'reload')
             expect(find('current'), 'ready', True)
@@ -1226,6 +1245,8 @@ def check(window, renderer, pdf_path):
         assert renderer.generation == previous and renderer.backend_ready
         expect(find('reloadNotice'), 'visible', True)
         output_color(blue)
+        wait_for_rasters()
+        renderer.scheduler.clear()
         window.gotoPage(4)
         output_color('#ffff00')  # Uncached page still comes from the live worker document.
         window.gotoPage(2)

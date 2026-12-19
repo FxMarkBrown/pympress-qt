@@ -6,7 +6,6 @@ Item {
     required property var renderer
     required property int page
     property int priority: 1
-    property var predict: null
     property bool enabledForDisplay: true
     property bool notes: false
     signal refresh()
@@ -14,13 +13,14 @@ Item {
                                   ? renderer.pagePointSize(page, notes) : Qt.size(0, 0)
     readonly property bool valid: paper.width > 0 && paper.height > 0
     readonly property real ratio: paper.height > 0 ? paper.width / paper.height : 16/9
-    // In the same live output only, keep the previous page until the target is ready.
+    // Keep the last texture in this live pane while the worker catches up. A
+    // held image is never ready for links, ink, media or automatic advancement.
     property int presented: -1
     readonly property bool showing: valid && pageImage.item !== null && (pageImage.item as Image).status === Image.Ready
     property bool refreshing: false
     property real presentedRatio: 16/9
     readonly property bool ready: showing && !refreshing && presented === page
-    readonly property bool holding: priority === 0 && showing && !ready && presented >= 0
+    readonly property bool holding: showing && !ready && presented >= 0
     readonly property real displayRatio: holding ? presentedRatio : ratio
     readonly property bool failed: valid && (renderError || (pageImage.item !== null && (pageImage.item as Image).status === Image.Error))
     property alias surface: image
@@ -58,8 +58,7 @@ Item {
                     if (!view || !frame.valid) return
                     frame.renderError = false
                     service.request(view, target, Math.round(frame.width * dpi),
-                                    Math.round(frame.height * dpi), frame.priority, frame.notes, frame.zoom,
-                                    frame.predict ? frame.predict() : -1)
+                                    Math.round(frame.height * dpi), frame.priority, frame.notes, frame.zoom)
                 }
                 Component.onCompleted: { view = service.subscribe(); request() }
                 Component.onDestruction: { if (view && service) service.release(view) }
@@ -67,9 +66,6 @@ Item {
                     if (!view) return
                     settle.stop()
                     request()
-                    // Cache hits are delivered synchronously. Do not unbind a texture
-                    // just to replace it with another already available image.
-                    if (frame.priority !== 0 && frame.presented !== target) source = ""
                 }
                 onDpiChanged: if (view) settle.restart()
                 Connections {

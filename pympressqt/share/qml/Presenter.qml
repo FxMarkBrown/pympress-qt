@@ -11,7 +11,6 @@ ApplicationWindow {
     readonly property bool sidebar: session.sidebar
     readonly property int page: session.page
     readonly property bool autoplay: session.autoplay
-    readonly property int upcoming: session.upcoming
     readonly property bool blanked: session.blanked
     readonly property bool laser: session.laser
     readonly property var media: session.media
@@ -228,8 +227,6 @@ ApplicationWindow {
             objectName: "output"
             ink: root.ink; media: root.media
             priority: 0
-            // Read at request time: the preview binding may still point to the previous page.
-            predict: () => root.session.upcoming
             anchors.fill: parent
             renderer: root.renderer
             page: root.page

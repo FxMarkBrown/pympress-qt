@@ -63,6 +63,43 @@ class RendererSelectionTests(unittest.TestCase):
 
 
 class ReservationTests(unittest.TestCase):
+    def test_lookahead_counts_hits_and_stops_at_half_the_budget(self):
+        frames = [Frame(1, page, 3840, 2160) for page in range(5)]
+        scheduler = Scheduler(128 * 1024**2)
+        scheduler.request(1, frames[0], 0)
+        scheduler.predict(frames[1:])
+        self.assertEqual(scheduler.next_frame(), frames[0])
+        scheduler.complete(frames[0], object())
+        for frame in frames[1:3]:
+            self.assertEqual(scheduler.next_frame(), frame)
+            self.assertEqual(scheduler.complete(frame, object()), [])
+            scheduler.predict(frames[1:])
+        self.assertIsNone(scheduler.next_frame())
+        self.assertEqual(list(scheduler.cache), frames[:3])
+        scheduler.clear()
+        scheduler.predict([Frame(1, 1, 7680, 4320)])
+        self.assertIsNone(scheduler.next_frame())
+
+    def test_lookahead_merges_previews_and_drops_stale_or_failed_work(self):
+        near, far, jump = [Frame(1, page, 1280, 720) for page in (1, 2, 50)]
+        scheduler = Scheduler(8 * near.cost)
+        scheduler.predict([near, far])
+        scheduler.request(1, near._replace(width=320, height=180), 2)
+        self.assertEqual(scheduler.next_frame(), near)
+        self.assertEqual(scheduler.complete(near, object()), [1])
+        self.assertEqual(scheduler.next_frame(), far)
+        scheduler.predict([jump])
+        self.assertFalse(scheduler.needed(far))
+        scheduler.complete(far, object())
+        self.assertNotIn(far, scheduler.cache)
+        self.assertEqual(scheduler.next_frame(), jump)
+        scheduler.complete(jump, None)
+        self.assertIsNone(scheduler.next_frame())
+        self.assertNotIn(jump, scheduler.cache)
+        scheduler.predict([far])
+        scheduler.clear()
+        self.assertFalse(scheduler.needed(far))
+
     def test_recycle_only_matching_evictions_in_lru_order(self):
         first = Frame(1, 0, 64, 32)
         rotated = Frame(1, 1, 32, 64)
@@ -203,6 +240,32 @@ class TransferTests(unittest.TestCase):
         with patch.object(service.process, 'readAllStandardOutput') as drain:
             service.close()
             drain.assert_not_called()
+
+    def test_live_viewports_share_lookahead_and_map_notes_independently(self):
+        from PySide6.QtCore import QProcess
+        from PySide6.QtQml import QQmlEngine
+        from pympressqt.pages import PageMap, PdfPage
+        from pympressqt.render.service import RenderService
+
+        self.engine = QQmlEngine()
+        service = RenderService(self.engine, QProcess())
+        self.addCleanup(service.close)
+        service.pages = PageMap(list('ABCDE'), [(960, 540)] * 4 + [(540, 960)], PdfPage.ODD)
+        service.set_lookahead([1, 2])
+        service.request(1, 0, 640, 360, 1, zoom=3)
+        service.request(2, 0, 320, 180, 1, notes=True)
+        service.request(3, 0, 1920, 1080, 0)
+        service.request(4, 0, 3840, 2160, 6)  # Never plan at overview tile sizes.
+        notes = Frame(0, 3, 320, 180)
+        self.assertEqual(service.scheduler.predictions,
+                         [Frame(0, 2, 1920, 1080), notes, Frame(0, 4, 608, 1080)])
+        service.release(3)
+        self.assertEqual(service.scheduler.predictions,
+                         [Frame(0, 2, 640, 360), notes, Frame(0, 4, 202, 360)])
+        service.release(2)
+        self.assertEqual([frame.page for frame in service.scheduler.predictions], [2, 4])
+        service.release(1)
+        self.assertFalse(service.scheduler.predictions)
 
     def test_recovery_requires_a_complete_backup(self):
         from PySide6.QtCore import QProcess

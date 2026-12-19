@@ -137,6 +137,9 @@ def make_renderer():
         saved = None
         error = ''
 
+        def set_lookahead(self, pages):
+            self.lookahead = pages
+
         def preserve(self):
             pass
 

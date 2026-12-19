@@ -247,7 +247,7 @@ FRAME_PROBE = """
             view = root.renderer.subscribe()
             request()
         }
-        function request() { root.renderer.request(view, page, 3840, 2160, 1, false, 1, -1) }
+        function request() { root.renderer.request(view, page, 3840, 2160, 6, false, 1) }
     }
     Connections {
         target: root.renderer

@@ -176,6 +176,8 @@ class RenderService(QObject):
         self.process.finished.connect(self._finished)
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self._dispatch)
+        self.idle_delay = QTimer(self, singleShot=True, interval=80)
+        self.idle_delay.timeout.connect(self._dispatch)
         self.watchdog = QTimer(self, singleShot=True, interval=30000)
         self.watchdog.timeout.connect(
             lambda: self._fail(QT_TRANSLATE_NOOP('RenderService', 'PDF rendering timed out.')))
@@ -189,7 +191,8 @@ class RenderService(QObject):
         self.save_job = None
         self.pending_open = self.backend_ready = self.restarted = False
         self.message = ''
-        self.output = None
+        self._viewports = {}
+        self._lookahead = []
         self.comments = {}
         self.links = {}
         self.media = {}
@@ -227,9 +230,11 @@ class RenderService(QObject):
 
     def _invalidate(self):
         self.generation += 1
+        self.idle_delay.stop()
         self.scheduler.clear()
         self.media_job = None
-        self.output = None
+        self._viewports.clear()
+        self._lookahead = []
 
     def set_notes_mode(self, mode):
         self.manual_mode = mode
@@ -408,9 +413,34 @@ class RenderService(QObject):
     @Slot(int)
     def release(self, view):
         self.scheduler.waiting.pop(view, None)
-        if self.output == view:
-            self.output = None
-            self.scheduler.prediction = None
+        if self._viewports.pop(view, None) is not None:
+            self._plan_frames()
+
+    def set_lookahead(self, pages):
+        """Replace speculative work even when only the autoplay range changes."""
+        self._lookahead = pages
+        self._plan_frames()
+
+    def _plan_frames(self):
+        # Fit each logical slide to live windows at normal zoom. A single large
+        # raster can serve both screens, but a notes crop is always independent.
+        frames = []
+        for page in self._lookahead:
+            targets = {}
+            for width, height, notes in self._viewports.values():
+                frame = self._fit(page, width, height, notes)
+                if frame and (notes not in targets or frame.cost > targets[notes].cost):
+                    targets[notes] = frame
+            for notes in (False, True):
+                if notes in targets:
+                    frames.append(targets[notes])
+        self.scheduler.predict(frames)
+        # The worker cannot interrupt a raster. Give rapid turns and window
+        # resizes a short head start over work that no visible pane needs.
+        if self.scheduler.predictions:
+            self.idle_delay.start()
+        else:
+            self.idle_delay.stop()
 
     def _fit(self, page, width, height, notes=False):
         paper = self.pages.size(page, notes)
@@ -420,25 +450,26 @@ class RenderService(QObject):
         return Frame(self.generation, self.pages.physical(page, notes), max(1, round(paper[0] * scale)),
                      max(1, round(paper[1] * scale)), int(self.pages.region(notes)))
 
-    @Slot(int, int, int, int, int, bool, float, int)
-    def request(self, view, page, width, height, priority, notes=False, zoom=1, prefetch=None):
-        self.release(view)
+    @Slot(int, int, int, int, int, bool, float)
+    def request(self, view, page, width, height, priority, notes=False, zoom=1):
         if self.closed or min(width, height) < 1:
+            self.release(view)
             return
         frame = self._fit(page, width, height, notes)
         if frame is None:
+            self.release(view)
             return
         frame = frame.magnified(zoom)
         self.stats['requests'] += 1
         if frame.cost > self.scheduler.budget:
+            self.release(view)
             self.delivered.emit(view, '')
             return
-        if priority == 0:
-            self.output = view
-            if prefetch is None:
-                prefetch = page + 1
-            if 0 <= prefetch < self.pageCount:
-                self.scheduler.predict(self._fit(prefetch, width, height))
+        # Track the audience, current slide, PDF notes and primary preview only.
+        viewport = width, height, notes
+        if priority <= 2 and self._viewports.get(view) != viewport:
+            self._viewports[view] = viewport
+            self._plan_frames()
         hit = self.scheduler.request(view, frame, priority)
         if hit:
             self.stats['hits'] += 1
@@ -503,6 +534,8 @@ class RenderService(QObject):
         elif self.media_job and not self.scheduler.waiting:
             frame, self.media_job = self.media_job, None
             command = {'media': [frame.page, frame.ordinal, frame.directory.path(), self.watch.path]}
+        elif not self.scheduler.waiting and self.idle_delay.isActive():
+            return
         else:
             frame = self.scheduler.next_frame()
             if frame is None:
@@ -609,6 +642,7 @@ class RenderService(QObject):
     def _stop_worker(self):
         self.stopping = True
         self.timer.stop()
+        self.idle_delay.stop()
         self.watchdog.stop()
         running = self.busy[1] if self.busy else None
         self.busy = None
