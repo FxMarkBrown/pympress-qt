@@ -10,6 +10,8 @@ permissions:
 
 env:
   GH_REPO: ${{ github.repository }}
+  # Set to an exact X.Y.Z in the version bump to opt that release into PyPI.
+  PUBLISH_PYPI_VERSION: ''
 
 jobs:
   # Main pushes always run CI, even when the version check skips native builds.
@@ -153,12 +155,20 @@ jobs:
             git tag "$TAG" "$GITHUB_SHA"
             git push origin "$TAG"
           fi
+          notes=".github/releases/$TAG.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+            if [[ -s "$notes" ]]; then
+              gh release edit "$TAG" --notes-file "$notes"
+            fi
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber artifacts/python/* artifacts/native/*
           else
+            notes_args=(--generate-notes)
+            if [[ -s "$notes" ]]; then
+              notes_args=(--notes-file "$notes")
+            fi
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "PympressQt ${TAG#v}" --generate-notes artifacts/python/* artifacts/native/*
+              --title "PympressQt ${TAG#v}" "${notes_args[@]}" artifacts/python/* artifacts/native/*
           fi
       - name: Verify the uploaded draft before publishing anywhere
         shell: bash
@@ -175,7 +185,7 @@ jobs:
             --jq 'select(.isDraft) | .assets[] | [.state, .digest, .name] | join(" ")' | sort > uploaded
           diff -u expected uploaded
       - name: Publish pympressqt to PyPI (opt-in)
-        if: vars.PUBLISH_PYPI == 'true'
+        if: env.PUBLISH_PYPI_VERSION == needs.version.outputs.version && vars.PUBLISH_PYPI == 'true'
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}

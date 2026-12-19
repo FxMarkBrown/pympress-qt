@@ -28,11 +28,11 @@ Run `python tests/benchmark.py --4k` from the repository root after installing t
 
 ## Get started
 
-Find standalone packages on the [PympressQt Releases page](https://github.com/FxMarkBrown/pympress-qt/releases). They include Python and Qt. If a build is not yet available, use the source instructions below.
+[Download the latest release](https://github.com/FxMarkBrown/pympress-qt/releases/latest). The standalone packages include Python and Qt. Each comes with a separate `.sha256` file to verify the download.
 
 | Platform | Package | Start the presenter |
 | --- | --- | --- |
-| Windows x64 | Per-user MSI or portable ZIP | Open **PympressQt** from Start, or extract the entire ZIP and run `PympressQt.exe`. |
+| Windows x64 | Per-user MSI (English or Simplified Chinese) or portable ZIP | Open **PympressQt** from Start, or extract the entire ZIP and run `PympressQt.exe`. |
 | Linux x86_64 | `.tar.gz` | Extract the archive and run `./PympressQt/PympressQt`. |
 | macOS 15+ on Apple Silicon | `.app` ZIP | Unzip and move `PympressQt.app` to Applications. The app is not notarized. |
 

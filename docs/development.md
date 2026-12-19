@@ -108,7 +108,7 @@ For `windows` or `all`, optionally select **Test real MSI installation and remov
 
 ## Release a version
 
-Use the fork’s own repository and verify the push destination with `git remote -v`. Set `__version__` in `pympressqt/__init__.py` to a higher stable `X.Y.Z`, above existing stable tags, and push the change to `main`. The first push of the branch or the first addition of this package establishes a baseline. Neither publishes a release.
+Use the fork’s own repository and verify the push destination with `git remote -v`. Set `__version__` in `pympressqt/__init__.py` to a higher stable `X.Y.Z`, above existing stable tags. Include English release notes in `.github/releases/vX.Y.Z.md` in the same push to `main`. The workflow uses this file when creating or resuming a draft. If the file is absent or empty, it generates notes for a new draft and preserves existing notes on a retry. The first push of the branch or the first addition of this package establishes a baseline. Neither publishes a release.
 
 Pull requests and pushes to branches other than `main` run `ci.yml` directly. Each push to `main` runs [Release PympressQt](https://github.com/FxMarkBrown/pympress-qt/actions/workflows/release.yml), which calls the same CI once and checks the version in parallel. An unchanged version still gets tested but skips native builds and publication.
 
@@ -118,4 +118,4 @@ When a release is due, `build.yml` builds Windows, Linux and macOS packages in p
 
 To retry a failed release, rerun it on the same commit. A manual **Release PympressQt** dispatch on `main` can also publish the initial version if the tag is available. Do not reuse an upstream release tag for a different commit.
 
-Only the release workflow can upload to PyPI. Publishing a release manually in the GitHub UI does not trigger a second upload. PyPI is disabled by default. Enable it only for the separate `pympressqt` project by setting the repository variable `PUBLISH_PYPI` to `true` and providing its scoped `PYPI_API_TOKEN` secret. GitHub Releases do not require a PyPI token.
+Only the release workflow can upload to PyPI. Publishing a release manually in the GitHub UI does not trigger a second upload. PyPI is disabled by default. To opt in, set the repository variable `PUBLISH_PYPI` to `true`, provide a `PYPI_API_TOKEN` scoped to the separate `pympressqt` project and set `PUBLISH_PYPI_VERSION` in `release.yml` to the exact version (without `v`) in the release commit. An empty or mismatched version skips PyPI even if the repository variable is enabled. GitHub Releases do not require a PyPI token.

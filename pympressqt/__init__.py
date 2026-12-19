@@ -24,7 +24,7 @@
 
 # Keep package import free of GUI dependencies for the isolated PDF worker.
 
-__version__ = '1.8.6'
+__version__ = '2.0.0'
 __author__ = """2009, 2010 Thomas Jost <thomas.jost@gmail.com>
 2015-2023 Cimbali <me@cimba.li>
 2016 Christoph Rath <christof.rath@iaik.tugraz.at>
