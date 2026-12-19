@@ -7,16 +7,15 @@ import logging
 import sys
 from pathlib import Path
 from time import perf_counter_ns
-from uuid import uuid4
 
 from PySide6.QtCore import (QCoreApplication, QFileSystemWatcher, QObject, Property, QT_TRANSLATE_NOOP, QProcess,
-                            QSharedMemory, QSizeF, QTemporaryDir, QTimer, Signal, Slot)
+                            QSizeF, QTemporaryDir, QTimer, Signal, Slot)
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
 from pympressqt.files import file_stamp
 from pympressqt.pages import PageMap
-from . import slot_key
+from .memory import SharedSlot
 from .scheduler import Frame, Scheduler
 
 logger = logging.getLogger(__name__)
@@ -159,13 +158,13 @@ class RenderService(QObject):
         self.debounce = QTimer(self, singleShot=True, interval=300)
         self.debounce.timeout.connect(self._watch_reload)
         self.watch.changed.connect(self.debounce.start)
-        self.backup = QSharedMemory(self)
+        self.backup = SharedSlot(self)
         self._clear_document()
         self.stopping = False
         self.serial = self.view_id = 0
         self.busy = None
         self.closed = False
-        self.memory = QSharedMemory(self)
+        self.memory = SharedSlot(self)
         self.process = process
         process.setParent(self)
         self.process.readyReadStandardOutput.connect(self._receive)
@@ -264,8 +263,7 @@ class RenderService(QObject):
     def _release_backup(self):
         self.preserve_pending = self.recovering = False
         self.backup_size = 0
-        if self.backup.isAttached():
-            self.backup.detach()
+        self.backup.release()
 
     def preserve(self):
         if not self.backup.isAttached() and self.backend_ready:
@@ -384,6 +382,7 @@ class RenderService(QObject):
             self._invalidate()
         self._release_backup()
         self.detected_mode = detected
+        self.backup_size = reply['source_size']
         self.revision = self.original_revision = reply['revision']
         self.saved_stamp = None
         self.comments, self.links, self.outline = comments, links, reply['outline']
@@ -477,7 +476,11 @@ class RenderService(QObject):
         frame = None
         if self.preserve_pending and self.backend_ready:
             self.preserve_pending = False
-            command = {'preserve': 'pympressqt-source-' + uuid4().hex}
+            if not self.backup.allocate(self.backup_size, read_only=True):
+                self.stats['backup_failures'] += 1
+                self.timer.start()
+                return
+            command = {'preserve': self.backup.name}
             frame = 'preserve'
         elif self.save_job:
             command = self.save_job
@@ -486,7 +489,7 @@ class RenderService(QObject):
             self._open_started = perf_counter_ns()
             command = {'open': self.watch.path, 'reload': bool(self.pages)}
             if self.recovering and self.backup.isAttached():
-                command['backup'] = [slot_key(self.backup), self.backup_size]
+                command['backup'] = [self.backup.name, self.backup_size]
             self.pending_open = False
             if self.process.state() == QProcess.NotRunning:
                 self.process.launch_ns = perf_counter_ns()
@@ -500,14 +503,10 @@ class RenderService(QObject):
             frame = self.scheduler.next_frame()
             if frame is None:
                 return
-            if self.memory.size() < frame.cost:
-                if self.memory.isAttached():
-                    self.memory.detach()
-                self.memory.setKey('pympressqt-' + uuid4().hex)
-                if not self.memory.create(frame.cost):
-                    self._fail(QT_TRANSLATE_NOOP('RenderService', 'Cannot allocate the rendering buffer.'))
-                    return
-            command = {'key': frame, 'slot': slot_key(self.memory)}
+            if self.memory.size() < frame.cost and not self.memory.allocate(frame.cost):
+                self._fail(QT_TRANSLATE_NOOP('RenderService', 'Cannot allocate the rendering buffer.'))
+                return
+            command = {'key': frame, 'slot': self.memory.name}
             self.stats['renders'] += 1
             self._frame_started = perf_counter_ns()
         self.serial += 1
@@ -531,7 +530,7 @@ class RenderService(QObject):
                 self._fail(QT_TRANSLATE_NOOP('RenderService', 'Invalid rendering result.'))
 
     def _read_image(self, frame, reply):
-        if (tuple(reply['key']) != frame or reply['slot'] != slot_key(self.memory) or
+        if (tuple(reply['key']) != frame or reply['slot'] != self.memory.name or
                 reply['bytes'] != frame.cost or frame.cost > self.memory.size()):
             raise ValueError('Mismatched pixel buffer')
         for phase in ('render_ns', 'cpu_ns', 'publish_ns'):
@@ -572,14 +571,8 @@ class RenderService(QObject):
         elif frame == 'save':
             self._saved(reply)
         elif frame == 'preserve':
-            if 'backup' in reply:
-                key, self.backup_size = reply['backup']
-                if sys.platform == 'win32':
-                    self.backup.setNativeKey(key)
-                else:
-                    self.backup.setKey(key)
-                self.backup.attach(QSharedMemory.ReadOnly)
-            if not self.backup.isAttached():
+            if reply.get('backup') != self.backup.name:
+                self.backup.release()
                 self.stats['backup_failures'] += 1
         elif frame is not None and frame.generation != self.generation:
             self.stats['discarded'] += 1
@@ -628,8 +621,10 @@ class RenderService(QObject):
         if self.media_job:
             job, self.media_job = self.media_job, None
             self.mediaReady.emit(job, '')
-        if self.memory.isAttached():
-            self.memory.detach()
+        self.memory.release()
+        if running == 'preserve':
+            # The worker may have stopped after writing only part of the PDF.
+            self.backup.release()
         self.stopping = False
 
     def _fail(self, message):

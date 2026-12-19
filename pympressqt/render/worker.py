@@ -17,7 +17,7 @@ from pympressqt.pages import PdfPage
 if sys.platform == 'win32':
     from multiprocessing.shared_memory import SharedMemory
 else:
-    from pympressqt.render.qtpdf import QtMemory as SharedMemory
+    from pympressqt.render.memory import QtMemory as SharedMemory
 
 
 def read_source(path, replacing):
@@ -49,6 +49,7 @@ def open_snapshot(request, document):
     imported = perf_counter_ns()
     data, metadata = prepare_pdf(source)
     metadata['revision'] = sha256(source).hexdigest()
+    metadata['source_size'] = len(source)
     prepared = perf_counter_ns()
     doc = document(data)
     loaded = perf_counter_ns()
@@ -159,11 +160,15 @@ def serve(document, backend):
                     # Replace the worker's private bytes with one shared copy on the
                     # first edit. The parent holds a read-only handle across crashes.
                     if isinstance(original, bytes):
-                        memory = SharedMemory(request['preserve'], create=True, size=len(original))
-                        memory.buf[:len(original)] = original
+                        memory = SharedMemory(request['preserve'])
+                        try:
+                            memory.buf[:len(original)] = original
+                        except Exception:
+                            memory.close()
+                            raise
                         original = (memory, len(original))
                         del memory
-                    reply = {'backup': [original[0].name, original[1]]}
+                    reply = {'backup': original[0].name}
                 elif 'save' in request:
                     from pympressqt.pdf_snapshot import SaveConflict, UnsafeEdit, save_pdf
                     try:

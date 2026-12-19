@@ -86,7 +86,14 @@ def check(window, renderer, pdf_path):
         obj = find(name)
         return obj.mapToScene(obj.boundingRect().center()).toPoint()
 
+    def sync_layout():
+        # Run a software frame before measuring geometry. A fixed delay does not
+        # guarantee that Qt Quick has repositioned rows and list delegates.
+        QGuiApplication.processEvents()  # Deliver pending window resizes first.
+        window.grabWindow()
+
     def click(name):
+        sync_layout()
         QTest.mouseClick(window, Qt.LeftButton, pos=center(name))
         QTest.qWait(70)
 
@@ -117,11 +124,13 @@ def check(window, renderer, pdf_path):
         expect(window, 'sidebar', sidebar)
         expect(find('parallelButton'), 'selected', not sidebar)
         expect(find('sidebarButton'), 'selected', sidebar)
+        sync_layout()
         left, timer, right = (find(name) for name in ('leftTools', 'timerTools', 'rightTools'))
         bounds = [(row.x(), row.x() + row.width()) for row in (left, timer, right)]
         assert bounds[0][1] < bounds[1][0] and bounds[1][1] < bounds[2][0], (window.width(), bounds)
         current, upcoming, panel = (find(name) for name in ('current', 'next', 'panel'))
-        assert panel.height() >= 125 and find('textTools').x() >= 0
+        tools = find('textTools')
+        assert panel.height() >= 125 and tools.x() >= 0, (window.size(), panel.size(), tools.x(), tools.width())
         if sidebar:
             assert current.width() > upcoming.width() and panel.width() == upcoming.width()
         else:
@@ -181,6 +190,7 @@ def check(window, renderer, pdf_path):
 
     def edit_next(value, valid):
         click('key-next-page')
+        expect(find('key-next-page'), 'activeFocus', True)
         press(Qt.Key_A, Qt.ControlModifier)
         QGuiApplication.clipboard().setText(value)
         press(Qt.Key_V, Qt.ControlModifier)
@@ -206,10 +216,10 @@ def check(window, renderer, pdf_path):
     edit_next('F8', True)
     listing = find('shortcutList')
     listing.positionViewAtEnd()
-    QTest.qWait(70)
+    sync_layout()
     expect(find('key-preferences'), 'text', 'Ctrl+,')
     listing.positionViewAtBeginning()
-    QTest.qWait(70)
+    sync_layout()
     expect(find('key-next-page'), 'text', 'F8')
     click('settingsTab0')
     click('settingsTab2')
@@ -354,13 +364,16 @@ def check(window, renderer, pdf_path):
                     values['panes'][key] = bounds[1 + limit]
                 window.resize(760, 490)
                 assert session.applyPreferences(dict(values, sidebar=sidebar))
-                QTest.qWait(55)
+                sync_layout()
                 for name in ('current', 'next', 'preview1', 'preview2', 'panel'):
                     item = find(name)
                     rect = item.mapRectToScene(item.boundingRect())
                     assert rect.width() > 0 and rect.height() > 0 and rect.left() >= 0 and rect.top() >= 0
-                    assert rect.right() <= window.width() and rect.bottom() <= window.height()
-                assert find('textTools').x() >= 0 and current.width() >= 340
+                    assert rect.right() <= window.width() and rect.bottom() <= window.height(), (
+                        name, rect, window.size())
+                tools = find('textTools')
+                assert tools.x() >= 0 and current.width() >= 340, (
+                    sidebar, position, limit, current.size(), find('panel').size(), tools.x(), tools.width())
     window.resize(1440, 900)
     QTest.qWait(180)
     layout_settings()
@@ -1076,10 +1089,17 @@ def check(window, renderer, pdf_path):
         expect(window, 'page', 0)
         print('Private zoom selection, sharper raster, inverse links and ink coordinates OK')
 
-        press(Qt.Key_D)
-        click('bookmarksButton')
-        expect(find('outline'), 'count', 3)
-        expect(find('outline'), 'activeFocus', True)
+        def open_bookmarks():
+            press(Qt.Key_D)
+            expect(find('overview'), 'opened', True)
+            expect(window, 'active', True)
+            expect(find('bookmarksButton'), 'visible', True)
+            click('bookmarksButton')
+            expect(find('outline'), 'count', 3)
+            expect(find('outline'), 'visible', True)
+            expect(find('outline'), 'activeFocus', True)
+
+        open_bookmarks()
         press(Qt.Key_Down)
         expect(find('outline'), 'currentIndex', 1)
         expect(find('tiles'), 'currentIndex', 1)
@@ -1087,8 +1107,7 @@ def check(window, renderer, pdf_path):
         assert audience.grabWindow() == shot
         press(Qt.Key_Escape)
         expect(window, 'page', 0)
-        press(Qt.Key_D)
-        click('bookmarksButton')
+        open_bookmarks()
         press(Qt.Key_Down)
         press(Qt.Key_Return)
         expect(find('overview'), 'opened', False)

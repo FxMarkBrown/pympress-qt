@@ -22,6 +22,8 @@ All runtime code lives under `pympressqt/`. Its `__init__.py` contains metadata 
 4. `render.scheduler` prioritizes visible slides over previews and limits cached pixels by byte size. The Windows PDFium worker writes directly into shared memory. Qt PDF, the default on Linux and macOS and an alternative on Windows, copies its raster into a shared slot. The presenter takes an owned copy before the worker reuses the slot.
 5. In `share/qml/`, `Presenter.qml` owns both windows. `PresenterStage.qml` lays out the panes, `PageView.qml` requests frames and `Slide.qml` handles interaction. `displays.py` selects and positions the audience window. Private controls and notes belong to the presenter, not to the audience scene.
 
+`render.memory` keeps the frame buffer and the original PDF in separate shared slots. The presenter creates both; the worker copies the original only on the first edit. Recovery uses the read-only backup only after the worker confirms the copy. On macOS the slots use POSIX shared memory because a single Full HD frame exceeds the default System V segment limit. No kernel tuning is required.
+
 ## Test a change
 
 Run from the checkout. The tests generate temporary PDFs; no presentation needs to ship with the application. On headless Ubuntu runners, install `libegl1` and `libpulse0` for Qt Quick and Qt Multimedia even when using the offscreen software renderer.

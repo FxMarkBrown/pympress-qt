@@ -3,26 +3,11 @@
 
 from time import perf_counter_ns
 
-from PySide6.QtCore import QBuffer, QIODevice, QSharedMemory, QSize
+from PySide6.QtCore import QBuffer, QIODevice, QSize
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 
 from pympressqt.pages import PdfPage
-
-
-class QtMemory:
-    """Use Qt's portable IPC keys on platforms without Windows named mappings."""
-
-    def __init__(self, name, create=False, size=0):
-        self.name = name
-        self.memory = QSharedMemory(name)
-        if not (self.memory.create(size) if create else self.memory.attach()):
-            raise OSError(self.memory.errorString())
-        self.buf = self.memory.data()
-
-    def close(self):
-        self.buf.release()
-        self.memory.detach()
 
 
 class QtDocument:

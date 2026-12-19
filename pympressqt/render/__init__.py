@@ -5,11 +5,6 @@ from pathlib import Path
 import sys
 
 
-def slot_key(memory):
-    """Windows workers open the actual kernel mapping, not Qt's hashed input key."""
-    return memory.nativeKey() if sys.platform == 'win32' else memory.key()
-
-
 def available_renderers():
     """Default first. Never load a PDF engine in the GUI just to test availability."""
     if sys.platform == 'win32':

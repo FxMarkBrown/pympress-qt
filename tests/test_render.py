@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from pympressqt.render import available_renderers, frozen_worker_path, slot_key, create_worker
+from pympressqt.render import available_renderers, frozen_worker_path, create_worker
+from pympressqt.render.memory import SharedSlot
 from pympressqt.render.scheduler import Frame, Scheduler
 
 
@@ -105,10 +106,9 @@ class TransferTests(unittest.TestCase):
         self.addCleanup(self.writer.close)
 
     def slot(self, size):
-        from PySide6.QtCore import QSharedMemory
-        slot = QSharedMemory(uuid4().hex)
-        self.assertTrue(slot.create(size), slot.errorString())
-        self.addCleanup(slot.detach)
+        slot = SharedSlot()
+        self.assertTrue(slot.allocate(size), slot.errorString())
+        self.addCleanup(slot.release)
         return slot
 
     def test_half_page_never_publishes_the_adjacent_row_or_column(self):
@@ -143,7 +143,7 @@ class TransferTests(unittest.TestCase):
         old = self.slot(frame.cost)
         mapping = None
         for page in (1, 2):
-            result = self.writer.render(self.doc, frame._replace(page=page), slot_key(old))
+            result = self.writer.render(self.doc, frame._replace(page=page), old.name)
             self.assertEqual(result['bytes'], frame.cost)
             self.assertGreaterEqual(result['publish_ns'], 0)
             if mapping is not None:
@@ -152,16 +152,24 @@ class TransferTests(unittest.TestCase):
         saved = bytes(old.constData()[:frame.cost])
         larger = frame._replace(page=3, width=256)
         with self.assertRaises(ValueError):
-            self.writer.render(self.doc, larger, slot_key(old))
+            self.writer.render(self.doc, larger, old.name)
         self.assertEqual(self.doc.render_into.call_count, 2)
         with self.assertRaises(OSError):
             self.writer.render(self.doc, larger, uuid4().hex)
         self.assertIsNone(self.writer.memory)
         new = self.slot(larger.cost)
-        self.writer.render(self.doc, larger, slot_key(new))
+        self.writer.render(self.doc, larger, new.name)
         self.assertEqual(bytes(old.constData()[:frame.cost]), saved)
         self.assertNotEqual(bytes(new.constData()[:frame.cost]), saved)
-        self.assertEqual(self.writer.memory.name, slot_key(new))
+        self.assertEqual(self.writer.memory.name, new.name)
+
+    def test_release_retires_the_shared_name(self):
+        from pympressqt.render.worker import SharedMemory
+        slot = self.slot(self.frame.cost)
+        name = slot.name
+        slot.release()
+        with self.assertRaises(OSError):
+            SharedMemory(name)
 
     def test_reject_invalid_request_before_touching_the_slot(self):
         for frame in (self.frame._replace(page=-1), self.frame._replace(page=4),
@@ -179,11 +187,31 @@ class TransferTests(unittest.TestCase):
         self.addCleanup(doc.close)
         frame = self.frame
         slot = self.slot(frame.cost)
-        self.writer.render(doc, frame._replace(page=0), slot_key(slot))
+        self.writer.render(doc, frame._replace(page=0), slot.name)
         self.assertEqual(bytes(slot.constData()[:frame.cost]), b'\x00\x00\xff\xff' * (frame.cost // 4))
-        self.writer.render(doc, frame, slot_key(slot))
+        self.writer.render(doc, frame, slot.name)
         self.assertEqual(bytes(slot.constData()[:frame.cost]), bytes(frame.cost))
         self.writer.close()  # Fails if native bitmap storage still holds an exported view.
+
+    def test_recovery_requires_a_complete_backup(self):
+        from PySide6.QtCore import QProcess
+        from PySide6.QtQml import QQmlEngine
+        from pympressqt.render.service import RenderService
+
+        self.engine = QQmlEngine()
+        service = RenderService(self.engine, QProcess())
+        self.addCleanup(service.close)
+        service.backup_size = 5 * 1024**2
+        for outcome in ('interrupted', 'failed', 'complete'):
+            with self.subTest(outcome=outcome), patch.object(service.process, 'write', return_value=1):
+                service.backend_ready = True
+                service.preserve()
+                self.assertTrue(service.backup.isAttached(), service.backup.errorString())
+                if outcome != 'interrupted':
+                    reply = {'backup': service.backup.name} if outcome == 'complete' else {'error': 'failed'}
+                    service._complete(dict(serial=service.serial, **reply))
+                service._stop_worker()
+                self.assertEqual(service.backup.isAttached(), outcome == 'complete')
 
     def test_recycling_cannot_overwrite_the_visible_image(self):
         from PySide6.QtCore import QProcess, QSize
@@ -191,15 +219,14 @@ class TransferTests(unittest.TestCase):
         from pympressqt.render.service import RenderService
         self.engine = QQmlEngine()
         service = RenderService(self.engine, QProcess(), budget=self.frame.cost)
-        service.memory.setKey(uuid4().hex)
-        self.assertTrue(service.memory.create(self.frame.cost))
-        self.addCleanup(service.memory.detach)
+        self.assertTrue(service.memory.allocate(self.frame.cost))
+        self.addCleanup(service.memory.release)
         live = []
         for page in (1, 2, 3):
             frame = self.frame._replace(page=page)
             service.scheduler.request(1, frame, 0)
             service._frame_started = perf_counter_ns()
-            reply = self.writer.render(self.doc, frame, slot_key(service.memory))
+            reply = self.writer.render(self.doc, frame, service.memory.name)
             image = service._read_image(frame, reply)
             service.scheduler.complete(frame, image)
             live.append(service.provider.requestImage('/'.join(map(str, frame)), QSize(), QSize()))
@@ -222,24 +249,31 @@ class TransferTests(unittest.TestCase):
             path = Path(directory, 'deck.pdf')
             original = interactive_pdf()
             path.write_bytes(original)
-            frame = Frame(1, 0, 960, 540)
+            # A Full HD frame exceeds the default macOS System V segment limit.
+            frame = Frame(1, 0, 1920, 1080)
             slot = self.slot(frame.cost)
+            backup = SharedSlot()
+            self.assertTrue(backup.allocate(len(original), read_only=True), backup.errorString())
+            self.addCleanup(backup.release)
             commands = [dict(open=str(path), reload=False), dict(open=str(path.with_suffix('.missing')), reload=True),
-                        dict(key=frame, slot=slot_key(slot))]
+                        dict(key=frame, slot=slot.name), dict(preserve=backup.name)]
             data = ''.join(json.dumps(dict(command, serial=i)) + '\n' for i, command in enumerate(commands))
             args = ['--pdfium'] if backend == 'pdfium' else []
             proc = subprocess.run([sys.executable, '-B', '-m', 'pympressqt.render.worker', *args],
                                   cwd=Path(__file__).resolve().parents[1], input=data.encode(),
                                   capture_output=True, timeout=30, check=True)
             self.assertFalse(proc.stderr, proc.stderr)
-            opened, failed, rendered = map(json.loads, proc.stdout.splitlines())
+            opened, failed, rendered, saved = map(json.loads, proc.stdout.splitlines())
+            self.assertEqual(opened['source_size'], len(original))
+            self.assertEqual(saved['backup'], backup.name)
+            self.assertEqual(bytes(backup.constData()[:len(original)]), original)
             self.assertEqual(opened['qt_loaded'], backend == 'qt')
             self.assertEqual(opened['backend'], backend)
             self.assertEqual(opened['labels'], ['A', 'notes:A', 'B', 'notes:B'])
             self.assertEqual(len(opened['comments']['0']), 3)
             self.assertIn('error', failed)
             self.assertEqual(rendered['key'], list(frame))
-            for x, y, expected in [(480, 270, b'\xff' * 4), (100, 80, b'\x00\xff\x00\xff')]:
+            for x, y, expected in [(960, 540, b'\xff' * 4), (200, 160, b'\x00\xff\x00\xff')]:
                 offset = (y * frame.width + x) * 4
                 self.assertEqual(bytes(slot.constData()[offset:offset + 4]), expected)
             self.assertEqual(path.read_bytes(), original)
