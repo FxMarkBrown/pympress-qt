@@ -913,8 +913,16 @@ ApplicationWindow {
     readonly property bool holdSlides: autoplay && (!toolsEnabled || marking || blanked || !current.ready
                                                     || (audience.visible && !output.ready))
     onHoldSlidesChanged: session.holdAutoplay(holdSlides)
-    readonly property bool fileCommands: !preferences.busy && !timing.busy && !typing && !webLink.busy && !modeMenu.busy && !overview.busy
-                                         && !disclosure.visible && !picker.busy && !comments.busy && !inkTools.busy
+    readonly property bool popupBusy: preferences.busy || timing.busy || jump.busy || webLink.busy || modeMenu.busy
+                                      || overview.busy || disclosure.visible || picker.busy || comments.busy || inkTools.busy
+    readonly property bool fileCommands: !popupBusy && !editor.activeFocus
+    property bool editingBeforePopup: false
+    onPopupBusyChanged: {
+        // A lingering tooltip can make Qt restore the focus it captured while notes were
+        // being edited, even after Escape returned focus to the slides.
+        if (popupBusy) editingBeforePopup = editor.activeFocus
+        else if (!editingBeforePopup && editor.activeFocus) stage.forceActiveFocus()
+    }
     function dispatch(action: string) {
         switch (action) {
         case "preferences":

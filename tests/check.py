@@ -580,6 +580,21 @@ def check(window, renderer, pdf_path):
     press(Qt.Key_R)
     expect(output, 'ready', True)
     before_report = audience.grabWindow()
+    # Closing a menu while editing should return to notes, not enable slide shortcuts.
+    click('editButton')
+    expect(find('notes'), 'activeFocus', True)
+    click('timerButton')
+    expect(find('timerMenu'), 'opened', True)
+    press(Qt.Key_Escape)
+    expect(find('timerMenu'), 'visible', False)
+    expect(find('notes'), 'activeFocus', True)
+    # Keep a non-modal popup alive across the end of editing. This reproduces the
+    # stale focus restoration without relying on platform-specific hover delays.
+    feedback = find('editFeedback')
+    feedback.show('Focus check', 10000)
+    expect(feedback, 'visible', True)
+    press(Qt.Key_Escape)
+    expect(window, 'fileCommands', True)
     press(Qt.Key_T, Qt.ControlModifier)
     expect(find('timingReport'), 'opened', True)
     expect(find('reportRows'), 'activeFocus', True)
@@ -590,6 +605,8 @@ def check(window, renderer, pdf_path):
     # Shortcuts remain disabled until the modal report finishes its exit transition.
     expect(find('timingReport'), 'visible', False)
     expect(window, 'fileCommands', True)
+    assert not find('notes').property('activeFocus')
+    feedback.hide()
     press(Qt.Key_P, Qt.ControlModifier | Qt.ShiftModifier)
     expect(find('autoplayDialog'), 'opened', True)
     find('autoFirst').setProperty('text', '1')
