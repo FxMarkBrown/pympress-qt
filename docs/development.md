@@ -54,6 +54,12 @@ python -m unittest tests.test_i18n
 
 Commit both `.ts` and `.qm`. The wheel needs the compiled catalog; source distributions also include the editable messages.
 
+## Update toolbar icons
+
+`Fluent.qml` uses Segoe Fluent Icons or Segoe MDL2 Assets when available. Other systems load the bundled `FluentIcons.ttf` for this application only. It is a remapped subset of [Microsoft Fluent UI System Icons 1.1.348](https://github.com/microsoft/fluentui-system-icons/tree/1.1.348), not a copy of the Windows fonts. The MIT license ships alongside the subset and is embedded in the font.
+
+When adding an icon, extend `GLYPHS` in `scripts/build_icons.py`, then run `python scripts/build_icons.py /path/to/fluentui-system-icons` against that tag with `fonttools==4.69.1` installed. Commit the generated font and license. Normal builds do not need fontTools or the upstream checkout. `tests/check.py` checks the glyphs against the QML sources.
+
 ## Build and verify packages
 
 `python -m build` produces a source distribution and builds the wheel from it. In a **fresh** environment with no editable install, replace `X.Y.Z` with the actual version:
@@ -86,9 +92,13 @@ python -m pip install . PyInstaller==6.22.3
 python scripts/build_standalone.py
 ```
 
-The build extracts its own archive into a clean directory and tests the launchers from that copy. On macOS it also checks both launchers for arm64 and verifies the app bundle's ad hoc signature. This is an integrity check, not Apple notarization.
+The build extracts its own archive into a clean directory and tests the launchers from that copy. On macOS it also checks both launchers for arm64, verifies the foreground PDF viewer registration in `Info.plist` and verifies the app bundle's ad hoc signature. This is an integrity check, not Apple notarization.
 
-The offscreen test starts an empty presenter, sends it a temporary PDF through the CLI and waits for a first-page frame larger than 4 MiB. It then sends `--quit` to exercise worker shutdown and shared-memory cleanup. Only a passing archive and its SHA-256 checksum are placed in `dist/`. Move any existing same-version archive and checksum out of `dist/` before repeating the build.
+The offscreen test starts an empty presenter, sends it a temporary PDF through the CLI and waits for a first-page frame larger than 4 MiB. It then sends `--quit` to exercise worker shutdown and shared-memory cleanup. GitHub-hosted macOS builds also launch the extracted app through Launch Services with the Cocoa platform plugin. The test opens two PDFs with distinct page shapes and checks that the running app switches files without an extra reload. Only a passing archive and its SHA-256 checksum are placed in `dist/`. Move any existing same-version archive and checksum out of `dist/` before repeating the build.
+
+For a macOS distribution test, download the final ZIP in a browser on a clean Mac. Check the first launch from Applications, then use Finder to open a PDF both before and after the presenter starts. Check the Dock icon, toolbar glyphs and unsaved-comment prompt. Do not remove quarantine attributes to make this test pass.
+
+Developer ID distribution is **not configured**. It would require signing both launchers and the bundled code with a Developer ID Application identity, hardened runtime and secure timestamps, then following [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Submit a ZIP with `notarytool`, require acceptance, staple and validate the ticket on the `.app`, then recreate and test the ZIP **before** computing its checksum. Never put signing keys in the repository.
 
 ## Build without publishing
 
@@ -104,7 +114,7 @@ Pull requests and pushes to branches other than `main` run `ci.yml` directly. Ea
 
 CI and native builds use [versioned GitHub-hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Keep the macOS test and build jobs on the same Apple Silicon image: the pinned pikepdf macOS wheels require arm64 and macOS 15 or newer.
 
-When a release is due, `build.yml` builds Windows, Linux and macOS packages in parallel. Publication requires successful CI and all three native builds. It reuses the tested wheel and source archive, verifies the native packages and checksums, creates the `vX.Y.Z` tag and publishes the GitHub Release.
+When a release is due, `build.yml` builds Windows, Linux and macOS packages in parallel. Publication requires successful CI and all three native builds. The release job verifies the native checksums, creates the `vX.Y.Z` tag and uploads a draft. It compares all 12 draft assets (two Python distributions, five native packages and five checksums) with the local files by name, upload state and SHA-256 before publishing to PyPI or GitHub. Unexpected draft assets block publication; review them before retrying.
 
 To retry a failed release, rerun it on the same commit. A manual **Release PympressQt** dispatch on `main` can also publish the initial version if the tag is available. Do not reuse an upstream release tag for a different commit.
 

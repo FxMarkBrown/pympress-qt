@@ -119,9 +119,12 @@ jobs:
           merge-multiple: true
           path: artifacts/native
       - name: Verify the full release set and binary checksums
+        shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          python_files=(artifacts/python/*)
+          test "${#python_files[@]}" -eq 2
           test -s "artifacts/python/pympressqt-$VERSION-py3-none-any.whl"
           test -s "artifacts/python/pympressqt-$VERSION.tar.gz"
           cd artifacts/native
@@ -131,9 +134,7 @@ jobs:
           for suffix in "${suffixes[@]}"; do
             file="PympressQt-$VERSION-$suffix"
             test -s "$file"
-            read -r _ name < "$file.sha256"
-            test "$name" = "$file"
-            sha256sum --check --strict "$file.sha256"
+            sha256sum "$file" | sed 's/ \*/  /' | diff -u "$file.sha256" -
           done
       - name: Create or resume the release draft
         env:
@@ -159,6 +160,20 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "PympressQt ${TAG#v}" --generate-notes artifacts/python/* artifacts/native/*
           fi
+      - name: Verify the uploaded draft before publishing anywhere
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          # A retried draft can contain stale or incomplete assets. Match every
+          # GitHub digest, including those for the Python packages and manifests.
+          export LC_ALL=C
+          sha256sum artifacts/python/* artifacts/native/* | \
+            sed -E 's# [ *]artifacts/(python|native)/# #; s/^/uploaded sha256:/' | sort > expected
+          gh release view "$TAG" --json isDraft,assets \
+            --jq 'select(.isDraft) | .assets[] | [.state, .digest, .name] | join(" ")' | sort > uploaded
+          diff -u expected uploaded
       - name: Publish pympressqt to PyPI (opt-in)
         if: vars.PUBLISH_PYPI == 'true'
         env:
