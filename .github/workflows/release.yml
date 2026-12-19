@@ -54,6 +54,9 @@ jobs:
           if not re.fullmatch(r'\d+\.\d+\.\d+', version):
               raise SystemExit(f'Release version must be stable X.Y.Z, got {version!r}')
           current = tuple(map(int, version.split('.')))
+          tag = f'v{version}'
+          sha = os.environ['GITHUB_SHA']
+          tags = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True).splitlines()
           if os.environ['GITHUB_EVENT_NAME'] == 'push':
               # The first commit containing this package establishes a baseline, not a release.
               before = os.environ['BEFORE_SHA']
@@ -64,13 +67,15 @@ jobs:
                   raise SystemExit(0)
               previous = read_version(subprocess.check_output(['git', 'show', f'{before}:{metadata}']))
               if previous == version:
-                  print('release=false')
-                  raise SystemExit(0)
-              if current <= tuple(map(int, previous.split('.'))):
+                  # A fix after a failed build can explicitly retry an untagged version.
+                  retry = subprocess.check_output(
+                      ['git', 'show', '-s', '--format=%(trailers:key=Retry-Release,valueonly)', sha], text=True
+                  ).strip()
+                  if tag in tags or retry != tag:
+                      print('release=false')
+                      raise SystemExit(0)
+              elif current <= tuple(map(int, previous.split('.'))):
                   raise SystemExit(f'{version} must be greater than {previous}')
-          tag = f'v{version}'
-          sha = os.environ['GITHUB_SHA']
-          tags = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True).splitlines()
           versions = [tuple(map(int, match.groups())) for item in tags
                       if (match := re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', item))]
           if tag in tags:
